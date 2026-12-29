@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEON QUARANTINE // 3D Top-Down Zombie Shooter</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top-left">
+      <div class="panel">
+        <div class="label">VITALS</div>
+        <div class="bar-track">
+          <div id="hp-bar" class="bar-fill hp"></div>
+        </div>
+        <div id="hp-text" class="value-small">100 / 100</div>
+      </div>
+      <div class="panel">
+        <div class="label">DASH [SPACE]</div>
+        <div class="bar-track small">
+          <div id="dash-bar" class="bar-fill dash"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-top-center">
+      <div class="wave-badge">
+        <span class="wave-label">SECTOR WAVE</span>
+        <span id="wave-num" class="wave-num">01</span>
+      </div>
+      <div id="wave-banner" class="wave-banner hidden">WAVE 01 INCOMING</div>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="panel right">
+        <div class="label">SCORE</div>
+        <div id="score-text" class="value-large">000000</div>
+        <div id="kills-text" class="value-small">0 KILLS</div>
+      </div>
+    </div>
+
+    <div class="hud-bottom-left">
+      <div class="weapon-bar">
+        <div class="weapon-slot active" data-weapon="0"><kbd>1</kbd> SWORD</div>
+        <div class="weapon-slot" data-weapon="1"><kbd>2</kbd> SMG</div>
+        <div class="weapon-slot" data-weapon="2"><kbd>3</kbd> SNIPER</div>
+        <div class="weapon-slot" data-weapon="3"><kbd>4</kbd> SHOTGUN</div>
+      </div>
+    </div>
+
+    <div class="hud-bottom-right">
+      <div class="panel right">
+        <div id="weapon-name" class="label">CYBER SWORD [1-4]</div>
+        <div id="ammo-text" class="value-large">∞</div>
+        <div id="reload-hint" class="reload-hint hidden">RELOADING...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Wave Buff Modal -->
+  <div id="buff-modal" class="overlay hidden">
+    <div class="buff-container">
+      <div class="tag">WAVE CLEARED // SELECT UPGRADE</div>
+      <h2>CHOOSE A COMBAT BUFF</h2>
+      <div id="buff-cards" class="buff-cards"></div>
+    </div>
+  </div>
+
+  <!-- Start / Game Over Overlay -->
+  <div id="overlay" class="overlay">
+    <div class="card">
+      <div class="tag">QUARANTINE ZONE // SECTOR 7</div>
+      <h1 id="overlay-title">NEON<br/>QUARANTINE</h1>
+      <p id="overlay-desc">
+        Survive the bio-mechanical outbreak. Hold the perimeter under neon rain.
+      </p>
+      <div id="final-stats" class="final-stats hidden">
+        <div><span>SCORE</span><strong id="final-score">0</strong></div>
+        <div><span>WAVE</span><strong id="final-wave">1</strong></div>
+        <div><span>KILLS</span><strong id="final-kills">0</strong></div>
+      </div>
+      <div class="controls-grid">
+        <div><kbd>W A S D</kbd> Move</div>
+        <div><kbd>MOUSE</kbd> Aim &amp; Shoot</div>
+        <div><kbd>SPACE</kbd> Dash</div>
+        <div><kbd>R</kbd> Reload</div>
+      </div>
+      <button id="start-btn" class="btn-primary">DEPLOY TO SECTOR</button>
+    </div>
+  </div>
+
+  <script type="module" src="game.js"></script>
+</body>
+</html>
