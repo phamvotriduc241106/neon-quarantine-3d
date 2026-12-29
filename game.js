@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createAsphaltTextures, createConcreteTexture, createCrateTexture } from './textures.js';
 import { sfx } from './audio.js';
+import { resolveSweptProjectile } from './physics.js';
 
 const ARENA_SIZE = 44;
 const HALF_ARENA = ARENA_SIZE / 2 - 1.2;
@@ -16,6 +17,7 @@ const finalScore = document.getElementById('final-score');
 const finalWave = document.getElementById('final-wave');
 const finalKills = document.getElementById('final-kills');
 const startBtn = document.getElementById('start-btn');
+const hardcoreToggle = document.getElementById('hardcore-toggle');
 
 const hpBar = document.getElementById('hp-bar');
 const hpText = document.getElementById('hp-text');
@@ -30,6 +32,10 @@ const reloadHint = document.getElementById('reload-hint');
 const weaponSlots = document.querySelectorAll('.weapon-slot');
 const buffModal = document.getElementById('buff-modal');
 const buffCardsEl = document.getElementById('buff-cards');
+const tutorialPromptsEl = document.getElementById('tutorial-prompts');
+const tutorialPromptEls = new Map(
+  Array.from(document.querySelectorAll('.tutorial-prompt')).map((el) => [el.dataset.prompt, el])
+);
 
 // Three.js setup
 const scene = new THREE.Scene();
@@ -232,7 +238,41 @@ const aimPoint = new THREE.Vector3();
 let isPlaying = false;
 let isPausedForBuff = false;
 let isMouseDown = false;
+let isHardcore = false;
 let shakeIntensity = 0;
+
+const tutorialDone = { move: false, aim: false, shoot: false, reload: false, dash: false };
+let aimOrigin = null;
+
+function clearHeldInputs() {
+  for (const k of Object.keys(keys)) keys[k] = false;
+  isMouseDown = false;
+}
+
+function resetTutorialPrompts() {
+  aimOrigin = null;
+  if (isHardcore) {
+    for (const key of Object.keys(tutorialDone)) tutorialDone[key] = true;
+    tutorialPromptsEl.classList.add('hidden');
+    return;
+  }
+  for (const key of Object.keys(tutorialDone)) {
+    tutorialDone[key] = false;
+    const el = tutorialPromptEls.get(key);
+    if (el) el.classList.remove('done');
+  }
+  tutorialPromptsEl.classList.remove('hidden');
+}
+
+function markTutorialDone(name) {
+  if (!isPlaying || isPausedForBuff || tutorialDone[name]) return;
+  tutorialDone[name] = true;
+  const el = tutorialPromptEls.get(name);
+  if (el) el.classList.add('done');
+  if (Object.values(tutorialDone).every(Boolean)) {
+    tutorialPromptsEl.classList.add('hidden');
+  }
+}
 
 const player = {
   x: 0, z: 0, hp: 100, maxHp: 100, speed: 8.5,
@@ -263,6 +303,10 @@ window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   keys[k] = true;
   if (isPlaying && !isPausedForBuff) {
+    if (k === 'w' || k === 'a' || k === 's' || k === 'd' ||
+        k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') {
+      markTutorialDone('move');
+    }
     if (k === '1') selectWeapon(0);
     if (k === '2') selectWeapon(1);
     if (k === '3') selectWeapon(2);
@@ -278,9 +322,18 @@ window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
 window.addEventListener('mousemove', (e) => {
   mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
   mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  if (isPlaying && !isPausedForBuff && !tutorialDone.aim) {
+    if (!aimOrigin) {
+      aimOrigin = { x: e.clientX, y: e.clientY };
+    } else if (Math.hypot(e.clientX - aimOrigin.x, e.clientY - aimOrigin.y) >= 24) {
+      markTutorialDone('aim');
+    }
+  }
 });
 window.addEventListener('mousedown', (e) => { if (e.button === 0) isMouseDown = true; });
 window.addEventListener('mouseup', (e) => { if (e.button === 0) isMouseDown = false; });
+window.addEventListener('blur', clearHeldInputs);
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearHeldInputs(); });
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -291,8 +344,10 @@ startBtn.addEventListener('click', startGame);
 
 function startGame() {
   sfx.startMusic();
+  isHardcore = Boolean(hardcoreToggle?.checked);
   isPlaying = true;
   isPausedForBuff = false;
+  clearHeldInputs();
   overlay.classList.add('hidden');
   buffModal.classList.add('hidden');
   hud.classList.remove('hidden');
@@ -308,6 +363,7 @@ function startGame() {
     while (arr.length) scene.remove(arr.pop().mesh);
   });
 
+  resetTutorialPrompts();
   startWave(1);
   updateHUD();
 }
@@ -315,7 +371,7 @@ function startGame() {
 function gameOver() {
   sfx.stopMusic();
   isPlaying = false;
-  isMouseDown = false;
+  clearHeldInputs();
   hud.classList.add('hidden');
   buffModal.classList.add('hidden');
   overlay.classList.remove('hidden');
@@ -330,11 +386,16 @@ function gameOver() {
 
 function startWave(w) {
   wave = w;
-  // Hardcore scaling from Wave 1
-  zombiesToSpawn = 12 + w * 7;
-  spawnTimer = 0.4;
+  if (isHardcore) {
+    zombiesToSpawn = 12 + w * 7;
+    spawnTimer = 0.4;
+    waveBanner.textContent = `WAVE ${String(w).padStart(2, '0')} // HARDCORE`;
+  } else {
+    zombiesToSpawn = 5 + w * 3;
+    spawnTimer = 0.8;
+    waveBanner.textContent = `WAVE ${String(w).padStart(2, '0')} INCOMING`;
+  }
   waveNum.textContent = String(w).padStart(2, '0');
-  waveBanner.textContent = `WAVE ${String(w).padStart(2, '0')} // HARDCORE`;
   waveBanner.classList.remove('hidden');
   setTimeout(() => waveBanner.classList.add('hidden'), 2200);
 }
@@ -350,7 +411,7 @@ const BUFF_POOL = [
 
 function showBuffSelection() {
   isPausedForBuff = true;
-  isMouseDown = false;
+  clearHeldInputs();
   buffCardsEl.innerHTML = '';
   const choices = [...BUFF_POOL].sort(() => Math.random() - 0.5).slice(0, 3);
   choices.forEach((b) => {
@@ -371,6 +432,7 @@ function showBuffSelection() {
 
 function tryDash() {
   if (player.dashCooldown > 0 || player.dashTimer > 0) return;
+  markTutorialDone('dash');
   let dx = 0, dz = 0;
   if (keys['w'] || keys['arrowup']) dz -= 1;
   if (keys['s'] || keys['arrowdown']) dz += 1;
@@ -393,6 +455,7 @@ function tryDash() {
 function startReload() {
   const w = WEAPONS[player.weaponIdx];
   if (w.type !== 'gun') return;
+  markTutorialDone('reload');
   player.reloading = true;
   player.reloadTimer = w.reload * player.reloadMult;
   reloadHint.classList.remove('hidden');
@@ -402,6 +465,7 @@ function startReload() {
 function attack() {
   if (player.reloading || player.fireCooldown > 0) return;
   const w = WEAPONS[player.weaponIdx];
+  markTutorialDone('shoot');
 
   if (w.type === 'melee') {
     player.fireCooldown = w.rate * player.rateMult;
@@ -519,14 +583,17 @@ function spawnZombie() {
 
   const roll = Math.random();
   let type = 'shambler';
-  if (roll > 0.86) type = 'exploder';
-  else if (roll > 0.70) type = 'spitter';
-  else if (roll > 0.52) type = 'runner';
-  else if (wave >= 2 && roll > 0.38) type = 'phantom';
-  else if (wave >= 2 && roll > 0.25) type = 'brute';
+  if (!isHardcore && wave === 1) {
+    if (roll > 0.75) type = 'runner';
+  } else {
+    if (roll > 0.86) type = 'exploder';
+    else if (roll > 0.70) type = 'spitter';
+    else if (roll > 0.52) type = 'runner';
+    else if (wave >= 2 && roll > 0.38) type = 'phantom';
+    else if (wave >= 2 && roll > 0.25) type = 'brute';
+  }
 
-  // Hardcore Wave 1+ scaling
-  const mult = 1 + (wave - 1) * 0.25;
+  const mult = isHardcore ? 1 + (wave - 1) * 0.25 : 1 + (wave - 1) * 0.18;
   const cfg = {
     shambler: { hp: 50 * mult, speed: 4.2 + wave * 0.18, scale: 1.0, skin: 0x4c6b53, cloth: 0x26313a, eye: 0x39ff14, score: 100 },
     runner:   { hp: 32 * mult, speed: 7.2 + wave * 0.22, scale: 0.88, skin: 0x6e434a, cloth: 0x361e24, eye: 0xff2a6d, score: 150 },
@@ -763,7 +830,9 @@ function animate(now) {
       if (spawnTimer <= 0) {
         spawnZombie();
         zombiesToSpawn--;
-        spawnTimer = Math.max(0.18, 0.75 - wave * 0.06);
+        spawnTimer = isHardcore
+          ? Math.max(0.18, 0.75 - wave * 0.06)
+          : Math.max(0.32, 1.35 - wave * 0.1);
       }
     } else if (zombies.length === 0) {
       showBuffSelection();
@@ -772,46 +841,83 @@ function animate(now) {
     // Player Bullets
     for (let i = bullets.length - 1; i >= 0; i--) {
       const b = bullets[i];
-      b.x += b.vx * dt; b.z += b.vz * dt; b.life -= dt;
+      const prevX = b.x;
+      const prevZ = b.z;
+      b.x += b.vx * dt;
+      b.z += b.vz * dt;
+      b.life -= dt;
       b.mesh.position.set(b.x, 1.12, b.z);
 
-      let remove = b.life <= 0 || Math.abs(b.x) > HALF_ARENA || Math.abs(b.z) > HALF_ARENA;
-      if (!remove) {
-        for (const obs of obstacles) {
-          if (Math.hypot(b.x - obs.x, b.z - obs.z) < obs.radius) {
-            remove = true;
-            spawnParticles(b.x, 1.1, b.z, 0xffe484, 5);
-            break;
-          }
+      const res = resolveSweptProjectile({
+        x0: prevX,
+        z0: prevZ,
+        x1: b.x,
+        z1: b.z,
+        halfArena: HALF_ARENA,
+        obstacles,
+        targets: zombies,
+        targetRadiusPad: 0.25,
+        pierce: b.pierce,
+        alreadyHit: b.hitSet
+      });
+
+      for (const hit of res.hits) {
+        const idx = zombies.indexOf(hit.target);
+        if (idx !== -1 && !b.hitSet.has(hit.target)) {
+          b.hitSet.add(hit.target);
+          damageZombie(idx, b.damage);
         }
       }
-      if (!remove) {
-        for (let j = zombies.length - 1; j >= 0; j--) {
-          const z = zombies[j];
-          if (!b.hitSet.has(z) && Math.hypot(b.x - z.x, b.z - z.z) < z.radius + 0.25) {
-            b.hitSet.add(z);
-            damageZombie(j, b.damage);
-            if (!b.pierce) { remove = true; break; }
-          }
-        }
+
+      if (res.hitObstacle) {
+        spawnParticles(res.blockX, 1.1, res.blockZ, 0xffe484, 5);
       }
-      if (remove) { scene.remove(b.mesh); bullets.splice(i, 1); }
+
+      const remove = b.life <= 0 || res.blocked || (!b.pierce && res.hits.length > 0);
+      if (remove) {
+        scene.remove(b.mesh);
+        bullets.splice(i, 1);
+      }
     }
 
     // Spitter Acid Projectiles
     for (let i = enemyBullets.length - 1; i >= 0; i--) {
       const eb = enemyBullets[i];
-      eb.x += eb.vx * dt; eb.z += eb.vz * dt; eb.life -= dt;
+      const prevX = eb.x;
+      const prevZ = eb.z;
+      eb.x += eb.vx * dt;
+      eb.z += eb.vz * dt;
+      eb.life -= dt;
       eb.mesh.position.set(eb.x, 1.0, eb.z);
-      let remove = eb.life <= 0 || Math.abs(eb.x) > HALF_ARENA || Math.abs(eb.z) > HALF_ARENA;
-      if (!remove && Math.hypot(eb.x - player.x, eb.z - player.z) < 0.75 && player.invulnTimer <= 0) {
-        player.hp -= 14;
-        player.invulnTimer = 0.4;
-        shakeIntensity = 0.35;
-        remove = true;
-        if (player.hp <= 0) gameOver();
+
+      const res = resolveSweptProjectile({
+        x0: prevX,
+        z0: prevZ,
+        x1: eb.x,
+        z1: eb.z,
+        halfArena: HALF_ARENA,
+        obstacles,
+        targets: [{ x: player.x, z: player.z, radius: 0.75 }],
+        pierce: false
+      });
+
+      let remove = eb.life <= 0 || res.blocked;
+      if (res.hitObstacle) {
+        spawnParticles(res.blockX, 1.0, res.blockZ, 0x8cff00, 4);
       }
-      if (remove) { scene.remove(eb.mesh); enemyBullets.splice(i, 1); }
+      if (res.hits.length > 0) {
+        remove = true;
+        if (player.invulnTimer <= 0) {
+          player.hp -= 14;
+          player.invulnTimer = 0.4;
+          shakeIntensity = 0.35;
+          if (player.hp <= 0) gameOver();
+        }
+      }
+      if (remove) {
+        scene.remove(eb.mesh);
+        enemyBullets.splice(i, 1);
+      }
     }
 
     // Zombies
