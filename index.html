@@ -3,12 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
   <title>NEON QUARANTINE // 3D Top-Down Zombie Shooter</title>
   <link rel="stylesheet" href="style.css" />
   <script type="importmap">
     {
       "imports": {
-        "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
       }
     }
   </script>
@@ -20,7 +22,16 @@
   <div id="hurt-vignette"></div>
   <div id="world-hud"></div>
   <div id="offscreen-indicators"></div>
+  <div id="crosshair" class="crosshair hidden">
+    <span class="ch-top"></span>
+    <span class="ch-bottom"></span>
+    <span class="ch-left"></span>
+    <span class="ch-right"></span>
+  </div>
   <div id="hitmarker" class="hitmarker"></div>
+
+  <!-- Dev Performance Overlay (F3) -->
+  <div id="perf-overlay" class="perf-overlay hidden"></div>
 
   <!-- HUD -->
   <div id="hud" class="hidden">
@@ -52,6 +63,8 @@
       </div>
       <div id="wave-modifier" class="wave-modifier hidden"></div>
       <div id="wave-banner" class="wave-banner hidden">WAVE 01 INCOMING</div>
+      <div id="combo-announce" class="combo-announce hidden"></div>
+      <div id="boss-phase-warn" class="boss-phase-warn hidden"></div>
       <div id="boss-bar-wrap" class="boss-bar-wrap hidden">
         <div class="boss-label" id="boss-name">APEX WARDEN</div>
         <div class="bar-track boss">
@@ -85,7 +98,10 @@
 
     <div class="hud-bottom-right">
       <div class="panel right">
-        <div id="weapon-name" class="label">CYBER SWORD [1-4]</div>
+        <div class="label-row right">
+          <span id="enhanced-ammo-badge" class="enhanced-badge hidden">+15% MAG</span>
+          <span id="weapon-name" class="label">CYBER SWORD [1-4]</span>
+        </div>
         <div id="ammo-text" class="value-large">∞</div>
         <div id="reload-bar-wrap" class="reload-bar-wrap hidden">
           <div class="reload-sweet-spot"></div>
@@ -115,19 +131,41 @@
     </div>
   </div>
 
-  <!-- Pause Modal -->
+  <!-- Pause / Settings Modal -->
   <div id="pause-modal" class="overlay hidden">
     <div class="card pause-card">
-      <div class="tag">SIMULATION PAUSED</div>
+      <div class="tag">SIMULATION PAUSED // F3 PERF</div>
       <h2>SECTOR PAUSED</h2>
       <p class="pause-hint">Press <kbd>ESC</kbd> or <kbd>P</kbd> to resume</p>
-      <div class="audio-controls">
-        <label for="volume-slider">AUDIO VOLUME</label>
-        <div class="audio-row">
-          <input type="range" id="volume-slider" min="0" max="1" step="0.05" value="0.7" />
-          <button id="pause-mute-btn" class="btn-chip">MUTE</button>
+
+      <div class="settings-section">
+        <div class="settings-label">GRAPHICS PRESET</div>
+        <div class="preset-group">
+          <button class="preset-btn" data-preset="low">LOW</button>
+          <button class="preset-btn active" data-preset="medium">MEDIUM</button>
+          <button class="preset-btn" data-preset="high">HIGH</button>
+        </div>
+        <div class="toggles-grid">
+          <label><input type="checkbox" id="opt-shake" checked /> Shake</label>
+          <label><input type="checkbox" id="opt-hitstop" checked /> Hit-Stop</label>
+          <label><input type="checkbox" id="opt-dmgnums" checked /> Damage #</label>
+          <label><input type="checkbox" id="opt-bloom" checked /> Bloom</label>
+          <label><input type="checkbox" id="opt-reduced-flash" /> Reduced Flash</label>
         </div>
       </div>
+
+      <div class="audio-controls">
+        <label for="music-slider">MUSIC VOLUME</label>
+        <div class="audio-row">
+          <input type="range" id="music-slider" min="0" max="1" step="0.05" value="0.4" />
+          <button id="pause-mute-btn" class="btn-chip">MUTE</button>
+        </div>
+        <label for="volume-slider" style="margin-top:8px">SFX VOLUME</label>
+        <div class="audio-row">
+          <input type="range" id="volume-slider" min="0" max="1" step="0.05" value="0.8" />
+        </div>
+      </div>
+
       <div class="pause-actions">
         <button id="resume-btn" class="btn-primary">RESUME</button>
         <button id="restart-btn" class="btn-secondary">RESTART RUN</button>
