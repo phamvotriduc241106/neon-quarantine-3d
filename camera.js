@@ -25,8 +25,8 @@ export class CameraController {
     this.prevTrackZ = 0;
     this.currTrackX = 0;
     this.currTrackZ = 0;
-    this.baseY = 25;
-    this.baseZOffset = 18;
+    this.baseY = 21.5;
+    this.baseZOffset = 15.6;
     this.currentShakePx = 0;
   }
 

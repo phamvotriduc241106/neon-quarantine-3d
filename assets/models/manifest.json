@@ -1,0 +1,127 @@
+{
+  "operator": {
+    "category": "character",
+    "triangles": 2152,
+    "bytes": 239740
+  },
+  "shambler": {
+    "category": "character",
+    "triangles": 1288,
+    "bytes": 156736
+  },
+  "runner": {
+    "category": "character",
+    "triangles": 1312,
+    "bytes": 159448
+  },
+  "brute": {
+    "category": "character",
+    "triangles": 2244,
+    "bytes": 248188
+  },
+  "spitter": {
+    "category": "character",
+    "triangles": 1888,
+    "bytes": 214976
+  },
+  "exploder": {
+    "category": "character",
+    "triangles": 1648,
+    "bytes": 191660
+  },
+  "phantom": {
+    "category": "character",
+    "triangles": 980,
+    "bytes": 127884
+  },
+  "boss": {
+    "category": "character",
+    "triangles": 2440,
+    "bytes": 271396
+  },
+  "sword": {
+    "category": "weapon",
+    "triangles": 244,
+    "bytes": 18344
+  },
+  "smg": {
+    "category": "weapon",
+    "triangles": 724,
+    "bytes": 44304
+  },
+  "sniper": {
+    "category": "weapon",
+    "triangles": 900,
+    "bytes": 53664
+  },
+  "shotgun": {
+    "category": "weapon",
+    "triangles": 912,
+    "bytes": 57904
+  },
+  "crate": {
+    "category": "environment",
+    "triangles": 920,
+    "bytes": 59724
+  },
+  "wall": {
+    "category": "environment",
+    "triangles": 852,
+    "bytes": 56960
+  },
+  "gate": {
+    "category": "environment",
+    "triangles": 1020,
+    "bytes": 68284
+  },
+  "lamp": {
+    "category": "environment",
+    "triangles": 356,
+    "bytes": 24832
+  },
+  "vent": {
+    "category": "environment",
+    "triangles": 340,
+    "bytes": 23196
+  },
+  "barrier": {
+    "category": "environment",
+    "triangles": 184,
+    "bytes": 13812
+  },
+  "barrel": {
+    "category": "environment",
+    "triangles": 332,
+    "bytes": 21864
+  },
+  "column": {
+    "category": "environment",
+    "triangles": 236,
+    "bytes": 17268
+  },
+  "conduit": {
+    "category": "environment",
+    "triangles": 140,
+    "bytes": 9976
+  },
+  "cables": {
+    "category": "environment",
+    "triangles": 392,
+    "bytes": 27044
+  },
+  "sign": {
+    "category": "environment",
+    "triangles": 168,
+    "bytes": 12252
+  },
+  "fence": {
+    "category": "environment",
+    "triangles": 824,
+    "bytes": 57852
+  },
+  "skyline": {
+    "category": "environment",
+    "triangles": 2176,
+    "bytes": 133724
+  }
+}

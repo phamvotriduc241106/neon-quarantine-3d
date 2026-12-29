@@ -65,7 +65,7 @@ export function loadSettings(storage = (typeof localStorage !== 'undefined' ? lo
     const raw = storage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
-    const preset = QUALITY_PRESETS[parsed.preset] ? parsed.preset : defaults.preset;
+    const preset = Object.hasOwn(QUALITY_PRESETS, parsed.preset) ? parsed.preset : defaults.preset;
     return {
       preset,
       cameraShake: parsed.cameraShake !== undefined ? Boolean(parsed.cameraShake) : defaults.cameraShake,
@@ -92,7 +92,7 @@ export function saveSettings(settings, storage = (typeof localStorage !== 'undef
 }
 
 export function getPresetConfig(settings) {
-  const base = QUALITY_PRESETS[settings?.preset] || QUALITY_PRESETS.medium;
+  const base = Object.hasOwn(QUALITY_PRESETS, settings?.preset) ? QUALITY_PRESETS[settings.preset] : QUALITY_PRESETS.medium;
   return {
     ...base,
     bloom: Boolean(base.bloom && (settings?.bloom ?? true))

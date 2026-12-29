@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createActor } from './models.js';
 export { BoundedRingPool } from './combat-feedback.js';
 
 export class EffectsManager {
@@ -54,12 +55,14 @@ export class EffectsManager {
 
     // Slash crescent effects
     this.slashes = [];
+    this.slashPool = [];
 
     // Beams (Rail Sniper full path + SMG tracers) & electric arc wisps
     this.beamGeo = new THREE.BoxGeometry(1, 1, 1);
     this.beamPool = [];
     this.beams = [];
     this.electricArcs = [];
+    this.arcPool = [];
 
     // Shockwave rings
     this.ringGeo = new THREE.RingGeometry(0.84, 1.0, 36);
@@ -73,9 +76,15 @@ export class EffectsManager {
     this.flashes = [];
 
     // Shotgun blast cone
-    this.coneGeo = new THREE.ConeGeometry(0.55, 0.8, 12, 1, true);
+    const coneShape = new THREE.Shape();
+    coneShape.moveTo(0, 0);
+    coneShape.lineTo(-1, 1);
+    coneShape.quadraticCurveTo(0, 1.12, 1, 1);
+    coneShape.closePath();
+    this.coneGeo = new THREE.ShapeGeometry(coneShape, 8);
     this.coneGeo.rotateX(Math.PI / 2);
     this.cones = [];
+    this.conePool = [];
 
     // Dynamic explosion point light pool (max 4)
     this.expLights = [];
@@ -88,47 +97,29 @@ export class EffectsManager {
     }
 
     // Dash afterimages (pooled translucent humanoid ghost silhouettes + curved speed ribbons)
-    const ghostHeadGeo = new THREE.SphereGeometry(0.19, 8, 8);
-    const ghostTorsoGeo = new THREE.BoxGeometry(0.46, 0.62, 0.26);
-    const ghostLimbGeo = new THREE.CapsuleGeometry(0.09, 0.44, 3, 6);
-    const ribbonGeo1 = new THREE.RingGeometry(0.85, 0.94, 16, 1, Math.PI * 0.68, Math.PI * 0.62);
-    const ribbonGeo2 = new THREE.RingGeometry(1.12, 1.19, 16, 1, Math.PI * 0.72, Math.PI * 0.56);
+    const ribbonGeo1 = new THREE.RingGeometry(0.85, 0.94, 16, 1, Math.PI * .68, Math.PI * .62);
+    const ribbonGeo2 = new THREE.RingGeometry(1.12, 1.19, 16, 1, Math.PI * .72, Math.PI * .56);
     this.afterimages = [];
     this.afterimagePool = [];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 5; i++) {
       const group = new THREE.Group();
       const bodyMat = new THREE.MeshBasicMaterial({
-        color: 0x1ee6ff,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
+        color: 0x00dfff, transparent: true, opacity: 0, depthWrite: false,
         blending: THREE.AdditiveBlending
       });
       const ribbonMat = new THREE.MeshBasicMaterial({
-        color: 0x8ef7ff,
-        transparent: true,
-        opacity: 0,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending
+        color: 0x8ef7ff, transparent: true, opacity: 0, side: THREE.DoubleSide,
+        depthWrite: false, blending: THREE.AdditiveBlending
       });
-      const figure = new THREE.Group();
-      figure.rotation.x = 0.26; // forward sprint lean
-      const head = new THREE.Mesh(ghostHeadGeo, bodyMat);
-      head.position.set(0, 1.48, 0.04);
-      const torso = new THREE.Mesh(ghostTorsoGeo, bodyMat);
-      torso.position.set(0, 1.0, 0);
-      const legL = new THREE.Mesh(ghostLimbGeo, bodyMat);
-      legL.position.set(-0.15, 0.42, 0.14); legL.rotation.x = -0.35;
-      const legR = new THREE.Mesh(ghostLimbGeo, bodyMat);
-      legR.position.set(0.15, 0.42, -0.18); legR.rotation.x = 0.45;
-      const armL = new THREE.Mesh(ghostLimbGeo, bodyMat);
-      armL.scale.set(0.82, 0.78, 0.82);
-      armL.position.set(-0.32, 1.04, -0.14); armL.rotation.x = 0.55;
-      const armR = new THREE.Mesh(ghostLimbGeo, bodyMat);
-      armR.scale.set(0.82, 0.78, 0.82);
-      armR.position.set(0.32, 1.04, -0.2); armR.rotation.x = 0.7;
-      figure.add(head, torso, legL, legR, armL, armR);
+      const ghost = createActor('operator');
+      ghost.update(0, 'Run', i / 5);
+      const figure = ghost.root;
+      figure.rotation.x = .18;
+      figure.traverse((node) => {
+        if (!node.isMesh) return;
+        node.material = bodyMat;
+        node.castShadow = false;
+      });
 
       // Curved speed ribbons sweeping strictly behind the sprinting silhouette (-Z)
       const rib1 = new THREE.Mesh(ribbonGeo1, ribbonMat);
@@ -189,7 +180,7 @@ export class EffectsManager {
     while (this.slashes.length) {
       const s = this.slashes.pop();
       this.scene.remove(s.group);
-      for (const d of s.disposables) d.dispose();
+      this.slashPool.push(s);
     }
     while (this.beams.length) {
       const b = this.beams.pop();
@@ -199,8 +190,7 @@ export class EffectsManager {
     while (this.electricArcs.length) {
       const arc = this.electricArcs.pop();
       this.scene.remove(arc.line);
-      arc.geo.dispose();
-      arc.mat.dispose();
+      this.arcPool.push(arc);
     }
     while (this.shockwaves.length) {
       const sw = this.shockwaves.pop();
@@ -215,7 +205,7 @@ export class EffectsManager {
     while (this.cones.length) {
       const c = this.cones.pop();
       this.scene.remove(c.mesh);
-      c.mesh.material.dispose();
+      this.conePool.push(c.mesh);
     }
     while (this.afterimages.length) {
       const ai = this.afterimages.pop();
@@ -232,6 +222,14 @@ export class EffectsManager {
       el.light.visible = false;
       el.light.intensity = 0;
     }
+  }
+
+  collectPooledResources(collect) {
+    for (const pool of [this.casingPool, this.decalPool, this.beamPool, this.ringPool, this.flashPool, this.conePool]) {
+      for (const mesh of pool) collect(mesh);
+    }
+    for (const slash of this.slashPool) slash.group.traverse(collect);
+    for (const arc of this.arcPool) collect(arc.line);
   }
 
   getStats() {
@@ -324,57 +322,52 @@ export class EffectsManager {
 
   spawnSwordSlash(x, z, aimAngle, range, arcHalfAngle) {
     const segments = 32;
-    const startTheta = -arcHalfAngle;
-    const thetaLen = arcHalfAngle * 2;
-    const mult = this.reducedFlash ? 0.55 : 1.0;
-
-    const layers = [
-      { rIn: Math.max(0.3, range - 0.62), rOut: range + 0.08, color: 0x0088ff, opacity: 0.48 * mult, y: -0.02 },
-      { rIn: Math.max(0.35, range - 0.36), rOut: range + 0.03, color: 0x00e5ff, opacity: 0.88 * mult, y: 0.0 },
-      { rIn: Math.max(0.4, range - 0.14), rOut: range + 0.02, color: 0xf0ffff, opacity: 0.96 * mult, y: 0.02 },
-      // Two trailing speed ribbon streaks sweeping behind main crescent
-      { rIn: Math.max(0.3, range - 0.86), rOut: Math.max(0.36, range - 0.78), color: 0x58e4ff, opacity: 0.55 * mult, y: 0.04, start: startTheta * 0.9, len: thetaLen * 0.78 },
-      { rIn: Math.max(0.3, range - 1.15), rOut: Math.max(0.36, range - 1.09), color: 0x2098ff, opacity: 0.42 * mult, y: -0.04, start: startTheta * 0.72, len: thetaLen * 0.72 }
-    ];
-
-    const group = new THREE.Group();
-    const matEntries = [];
-    const disposables = [];
-    for (const l of layers) {
-      const geo = new THREE.RingGeometry(l.rIn, l.rOut, segments, 1, l.start ?? startTheta, l.len ?? thetaLen);
-      geo.rotateX(-Math.PI / 2);
-      const mat = new THREE.MeshBasicMaterial({
-        color: l.color,
-        transparent: true,
-        opacity: l.opacity,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending
+    const strengths = [.32, .9, .76, .35];
+    let slash = this.slashPool.pop();
+    if (!slash) {
+      const group = new THREE.Group();
+      const layers = [0x0099bb, 0x00dfff, 0xe8ffff, 0x00b8ff].map((color) => {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((segments + 1) * 6), 3)
+          .setUsage(THREE.DynamicDrawUsage));
+        const indices = [];
+        for (let i = 0; i < 2 * segments; i += 2) indices.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
+        geo.setIndex(indices);
+        const mat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(color).multiplyScalar(3.5), transparent: true,
+          side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.frustumCulled = false;
+        group.add(mesh);
+        return mesh;
       });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.y = l.y;
-      group.add(mesh);
-      matEntries.push({ mat, baseOpacity: l.opacity });
-      disposables.push(geo, mat);
+      slash = { group, layers };
     }
-
-    group.position.set(x, 1.05, z);
-    // RingGeometry theta=0 points along +X; rotate so center faces aimAngle (where 0 = +Z)
-    group.rotation.y = aimAngle - Math.PI / 2;
-    this.scene.add(group);
-    this.slashes.push({ group, matEntries, disposables, life: 0.18, maxLife: 0.18 });
-
-    // Radiating directional arc sparks along the sword crescent
-    const sparkCount = this.reducedFlash ? 8 : 14;
-    for (let i = 0; i < sparkCount; i++) {
-      const t = (i / (sparkCount - 1)) * 2 - 1;
-      const a = aimAngle + t * arcHalfAngle * 0.92;
-      const sx = x + Math.sin(a) * (range * 0.92);
-      const sz = z + Math.cos(a) * (range * 0.92);
-      const dx = Math.sin(a);
-      const dz = Math.cos(a);
-      this.spawnParticles(sx, 1.05 + (Math.random() - 0.5) * 0.2, sz, i % 2 === 0 ? 0xe8ffff : 0x00dfff, 1, dx, dz, 10.5, true);
+    const reduced = this.reducedFlash ? .55 : 1;
+    slash.life = .16;
+    slash.group.position.set(x, 1.03, z);
+    slash.group.rotation.y = aimAngle;
+    for (let layer = 0; layer < slash.layers.length; layer++) {
+      const mesh = slash.layers[layer];
+      const attribute = mesh.geometry.attributes.position;
+      mesh.material.opacity = strengths[layer] * reduced;
+      mesh.userData.baseOpacity = mesh.material.opacity;
+      for (let i = 0; i <= segments; i++) {
+        const t = i / segments;
+        const taper = Math.pow(Math.sin(t * Math.PI), .57);
+        const angle = (t * 2 - 1) * arcHalfAngle;
+        const edge = range - [0, .085, .105, .48][layer];
+        const width = [.46, .24, .057, .073][layer] * taper;
+        const y = Math.sin(t * Math.PI) * .23 + layer * .014;
+        attribute.setXYZ(i * 2, Math.sin(angle) * edge, y, Math.cos(angle) * edge);
+        attribute.setXYZ(i * 2 + 1, Math.sin(angle) * (edge - width), y, Math.cos(angle) * (edge - width));
+      }
+      attribute.needsUpdate = true;
+      mesh.geometry.setDrawRange(0, segments * 6);
     }
+    this.scene.add(slash.group);
+    this.slashes.push(slash);
   }
 
   _acquireBeam(color, opacity) {
@@ -400,29 +393,29 @@ export class EffectsManager {
     const steps = Math.max(8, Math.min(28, Math.floor(len * 1.4)));
     const nx = -dz / len;
     const nz = dx / len;
-    const points = [];
+    const arc = this.arcPool.pop() || (() => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(29 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      const mat = new THREE.LineBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+      const line = new THREE.Line(geo, mat);
+      line.frustumCulled = false;
+      return { line, geo, mat };
+    })();
+    const position = arc.geo.attributes.position;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
-      const env = Math.sin(t * Math.PI); // pin endpoints strictly onto beam start/end
-      const lateral = (i === 0 || i === steps) ? 0 : (Math.random() - 0.5) * 2 * amp * (0.4 + env * 0.6);
-      const vertical = (i === 0 || i === steps) ? 0 : (Math.random() - 0.5) * amp * 0.9 * env;
-      points.push(new THREE.Vector3(
-        seg.x0 + dx * t + nx * lateral,
-        1.12 + vertical,
-        seg.z0 + dz * t + nz * lateral
-      ));
+      const envelope = Math.sin(t * Math.PI) * amp;
+      const lateral = (Math.random() - .5) * envelope;
+      const vertical = (Math.random() - .5) * envelope * .72;
+      position.setXYZ(i, seg.x0 + dx*t + nx*lateral, 1.12 + vertical, seg.z0 + dz*t + nz*lateral);
     }
-    const geo = new THREE.BufferGeometry().setFromPoints(points);
-    const mat = new THREE.LineBasicMaterial({
-      color,
-      transparent: true,
-      opacity,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending
-    });
-    const line = new THREE.Line(geo, mat);
-    this.scene.add(line);
-    this.electricArcs.push({ line, geo, mat, life, maxLife: life, baseOpacity: opacity });
+    arc.geo.setDrawRange(0, steps + 1);
+    position.needsUpdate = true;
+    arc.mat.color.setHex(color).multiplyScalar(1.5);
+    arc.mat.opacity = opacity;
+    Object.assign(arc, { life, maxLife: life, baseOpacity: opacity });
+    this.scene.add(arc.line);
+    this.electricArcs.push(arc);
   }
 
   spawnSniperBeam(segments) {
@@ -456,21 +449,22 @@ export class EffectsManager {
       const midX = (seg.x0 + seg.x1) * 0.5;
       const midZ = (seg.z0 + seg.z1) * 0.5;
 
-      const coreMesh = this._acquireBeam(0xf0ffff, 0.96 * mult);
+      const coreMesh = this._acquireBeam(0xe8ffff, 0.96 * mult);
+      coreMesh.material.color.multiplyScalar(4.5);
       coreMesh.position.set(midX, 1.12, midZ);
       coreMesh.rotation.set(0, angle, 0);
-      coreMesh.scale.set(0.075, 0.075, len);
-      this.beams.push({ mesh: coreMesh, life: 0.22, maxLife: 0.22, baseThickness: 0.075, len, expandRate: 0.35, baseOpacity: 0.96 * mult });
+      coreMesh.scale.set(0.065, 0.065, len);
+      this.beams.push({ mesh: coreMesh, life: 0.18, maxLife: 0.18, baseThickness: 0.065, len, expandRate: 0.35, baseOpacity: 0.96 * mult });
 
       const glowMesh = this._acquireBeam(0x00dfff, 0.65 * mult);
       glowMesh.position.set(midX, 1.12, midZ);
       glowMesh.rotation.set(0, angle, 0);
-      glowMesh.scale.set(0.24, 0.24, len);
-      this.beams.push({ mesh: glowMesh, life: 0.22, maxLife: 0.22, baseThickness: 0.24, len, expandRate: 0.42, baseOpacity: 0.65 * mult });
+      glowMesh.scale.set(0.20, 0.20, len);
+      this.beams.push({ mesh: glowMesh, life: 0.18, maxLife: 0.18, baseThickness: 0.20, len, expandRate: 0.42, baseOpacity: 0.65 * mult });
 
       // Smooth crackling electric arc wisps spanning the full straight run
-      this._spawnElectricArcWisp(seg, 0x00dfff, 0.92 * mult, 0.48, 0.25);
-      this._spawnElectricArcWisp(seg, 0xe8ffff, 0.88 * mult, 0.28, 0.22);
+      this._spawnElectricArcWisp(seg, 0x00dfff, 0.92 * mult, 0.22, 0.18);
+      this._spawnElectricArcWisp(seg, 0xe8ffff, 0.88 * mult, 0.15, 0.18);
     }
   }
 
@@ -485,20 +479,18 @@ export class EffectsManager {
     this.beams.push({ mesh, life, maxLife: life, baseThickness: thickness, len, expandRate: 0, baseOpacity: 0.85 });
   }
 
-  spawnShotgunCone(x, z, aimAngle) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xff8c42,
-      transparent: true,
-      opacity: this.reducedFlash ? 0.32 : 0.68,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending
-    });
-    const mesh = new THREE.Mesh(this.coneGeo, mat);
-    mesh.position.set(x + Math.sin(aimAngle) * 1.45, 1.12, z + Math.cos(aimAngle) * 1.45);
+  spawnShotgunCone(x, z, aimAngle, spread) {
+    const mesh = this.conePool.pop() || new THREE.Mesh(this.coneGeo, new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xff8c42).multiplyScalar(1.6), transparent: true,
+      side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+    mesh.material.opacity = this.reducedFlash ? .25 : .62;
+    mesh.position.set(x, 1.12, z);
     mesh.rotation.y = aimAngle;
+    const width = Math.tan(spread / 2) * 3.3;
+    mesh.scale.set(width * .33, 1, 1.1);
     this.scene.add(mesh);
-    this.cones.push({ mesh, life: 0.055, maxLife: 0.055, baseOpacity: mat.opacity });
+    this.cones.push({ mesh, width, life: .055, maxLife: .055, baseOpacity: mesh.material.opacity });
   }
 
   spawnShockwave(x, z, targetRadius, color = 0xff7200, duration = 0.35, startRadius = 0.3) {
@@ -544,7 +536,7 @@ export class EffectsManager {
       chosen.active = true;
       chosen.life = 0.22;
       chosen.maxLife = 0.22;
-      chosen.intensity = this.reducedFlash ? 22 : 58;
+      chosen.intensity = this.reducedFlash ? 22 : 55;
       chosen.light.color.setHex(0xffa43b);
       chosen.light.position.set(x, 1.8, z);
       chosen.light.intensity = chosen.intensity;
@@ -561,7 +553,7 @@ export class EffectsManager {
         new THREE.MeshBasicMaterial({ color: 0xfff2b2, transparent: true, opacity: 0.92, depthWrite: false, blending: THREE.AdditiveBlending })
       );
     }
-    fMesh.material.color.setHex(0xfff2b2);
+    fMesh.material.color.setHex(0xfff2b2).multiplyScalar(this.reducedFlash ? 1.3 : 3.0);
     fMesh.material.opacity = this.reducedFlash ? 0.45 : 0.95;
     fMesh.position.set(x, 1.0, z);
     fMesh.scale.setScalar(radius * 0.35);
@@ -570,11 +562,11 @@ export class EffectsManager {
     this.flashes.push({ mesh: fMesh, radius, life: 0.085, maxLife: 0.085, baseOpacity: fMesh.material.opacity });
 
     // 2. Dual golden-orange expanding shockwaves matching actual damage radius
-    this.spawnShockwave(x, z, radius, 0xffaa2b, 0.35, 0.35);
-    this.spawnShockwave(x, z, radius * 1.12, 0xffe082, 0.42, 0.22);
+    this.spawnShockwave(x, z, radius, 0xff7200, 0.35, 0.35);
+    this.spawnShockwave(x, z, radius * .84, 0xffe082, 0.27, 0.22);
 
-    // 3. 32 crisp 360° radiating directional streak sparks
-    const sparkCount = this.reducedFlash ? 16 : 32;
+    // 3. 24 crisp 360° radiating directional streak sparks
+    const sparkCount = this.reducedFlash ? 12 : 24;
     for (let i = 0; i < sparkCount; i++) {
       if (this.particles.length >= this.particleCapacity) this.particles.shift();
       const angle = (i / sparkCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.12;
@@ -609,12 +601,12 @@ export class EffectsManager {
     if (!group) return;
     group.position.set(x, 0.0, z);
     group.rotation.y = rotY;
-    const baseBody = this.reducedFlash ? 0.22 : 0.42;
+    const baseBody = this.reducedFlash ? 0.18 : 0.35;
     const baseRib = this.reducedFlash ? 0.25 : 0.62;
     group.userData.bodyMat.opacity = baseBody;
     group.userData.ribbonMat.opacity = baseRib;
     group.visible = true;
-    this.afterimages.push({ group, life: 0.24, maxLife: 0.24, baseBody, baseRib });
+    this.afterimages.push({ group, life: 0.22, maxLife: 0.22, baseBody, baseRib });
   }
 
   spawnDashTrailSegment(x0, z0, x1, z1) {
@@ -625,7 +617,7 @@ export class EffectsManager {
     const mesh = this._acquireBeam(0x00dfff, this.reducedFlash ? 0.25 : 0.48);
     mesh.position.set((x0 + x1) * 0.5, 0.85, (z0 + z1) * 0.5);
     mesh.rotation.set(0, Math.atan2(dx, dz), 0);
-    mesh.scale.set(0.14, 0.14, len);
+    mesh.scale.set(0.18, 0.18, len);
     this.trails.push({ mesh, life: 0.18, maxLife: 0.18, baseOpacity: mesh.material.opacity });
   }
 
@@ -728,15 +720,12 @@ export class EffectsManager {
       s.life -= dt;
       if (s.life <= 0) {
         this.scene.remove(s.group);
-        for (const d of s.disposables) d.dispose();
+        this.slashPool.push(s);
         this.slashes.splice(i, 1);
         continue;
       }
-      const p = 1 - s.life / s.maxLife;
-      const fade = (1 - p) * (1 - p);
-      for (const me of s.matEntries) {
-        me.mat.opacity = me.baseOpacity * fade;
-      }
+      const time = s.life / .16;
+      for (const mesh of s.layers) mesh.material.opacity = mesh.userData.baseOpacity * time * time;
     }
 
     // Beams & tracers (exponential decay + optional thickness expansion)
@@ -762,8 +751,7 @@ export class EffectsManager {
       arc.life -= dt;
       if (arc.life <= 0) {
         this.scene.remove(arc.line);
-        arc.geo.dispose();
-        arc.mat.dispose();
+        this.arcPool.push(arc);
         this.electricArcs.splice(i, 1);
         continue;
       }
@@ -777,13 +765,14 @@ export class EffectsManager {
       c.life -= dt;
       if (c.life <= 0) {
         this.scene.remove(c.mesh);
-        c.mesh.material.dispose();
+        this.conePool.push(c.mesh);
         this.cones.splice(i, 1);
         continue;
       }
       const frac = c.life / c.maxLife;
       c.mesh.material.opacity = c.baseOpacity * frac;
-      c.mesh.scale.set(1 + (1 - frac) * 0.45, 1 + (1 - frac) * 0.3, 1 + (1 - frac) * 0.35);
+      const length = 1.1 + 2.2 * (1 - frac);
+      c.mesh.scale.set(c.width * length / 3.3, 1, length);
     }
 
     // Shockwave rings

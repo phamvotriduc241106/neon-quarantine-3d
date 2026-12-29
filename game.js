@@ -1,12 +1,10 @@
 import * as THREE from 'three';
-import {
-  createAsphaltTextures,
-  createProceduralEnvMap,
-  createConcreteTexture,
-  createCrateTexture,
-  decorateCrate,
-  addPerimeterProps
-} from './textures.js';
+import { createProceduralEnvMap } from './textures.js';
+import { createArena, addMenuSet, makeNightSky } from './environment.js';
+import { COLORS } from './palette.js';
+import { loadModels, createActor, disposeModels } from './models.js';
+import { makeOperative } from './character-models.js';
+import { perkIcon, weaponIcon, updateVolumeLabel } from './ui.js';
 import { sfx } from './audio.js';
 import {
   resolveSweptProjectile,
@@ -42,7 +40,6 @@ import { configureRenderer, LightingSystem } from './lighting.js';
 import { PostProcessingPipeline } from './postprocessing.js';
 import { EffectsManager } from './effects.js';
 import {
-  SwordSwingAnimator,
   WeaponRecoilAnimator,
   resetZombieVisualState,
   triggerEnemyHitReaction,
@@ -58,11 +55,13 @@ const BEST_STORAGE_KEY = 'neon_quarantine_best';
 const container = document.getElementById('game-container');
 const hud = document.getElementById('hud');
 const overlay = document.getElementById('overlay');
-const overlayTitle = document.getElementById('overlay-title');
-const overlayDesc = document.getElementById('overlay-desc');
+const resultModal = document.getElementById('game-over');
+const settingsModal = document.getElementById('settings-modal');
+const closeSettingsBtn = document.getElementById('close-settings-btn');
+const resultBest = document.getElementById('result-best');
+const retryBtn = document.getElementById('retry-btn');
 const bestRecordEl = document.getElementById('best-record');
 const newRecordBadge = document.getElementById('new-record-badge');
-const finalStats = document.getElementById('final-stats');
 const finalScore = document.getElementById('final-score');
 const finalWave = document.getElementById('final-wave');
 const finalKills = document.getElementById('final-kills');
@@ -104,6 +103,7 @@ const reloadBarWrap = document.getElementById('reload-bar-wrap');
 const reloadBarFill = document.getElementById('reload-bar-fill');
 const reloadHint = document.getElementById('reload-hint');
 const weaponSlots = document.querySelectorAll('.weapon-slot');
+const currentWeaponIcon = document.getElementById('current-weapon-icon');
 const buffModal = document.getElementById('buff-modal');
 const buffCardsEl = document.getElementById('buff-cards');
 const pauseModal = document.getElementById('pause-modal');
@@ -129,14 +129,26 @@ const settings = loadSettings();
 const feedback = new CombatFeedbackBus();
 const hitStop = new HitStopController(80, 250);
 const comboAnnouncer = new ComboAnnouncer();
-const swordAnim = new SwordSwingAnimator();
 const recoilAnim = new WeaponRecoilAnimator();
 const pelletAgg = new PelletAggregator();
 
 // Three.js scene & renderer
+const loading = document.getElementById('loading-screen');
+try {
+  await Promise.all([document.fonts.load('700 76px "Chakra Petch"'), loadModels()]);
+} catch (error) {
+  loading.querySelector('p').textContent = 'Sector assets failed to load.';
+  loading.querySelector('button').classList.remove('hidden');
+  loading.querySelector('button').onclick = () => location.reload();
+  throw error;
+}
+
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x050811);
-const arenaFog = new THREE.FogExp2(0x050811, 0.02);
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const arenaBackground = new THREE.Color(COLORS.void);
+const menuBackground = makeNightSky();
+scene.background = menuBackground;
+const arenaFog = new THREE.FogExp2(COLORS.void, 0.02);
 scene.fog = arenaFog;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -144,9 +156,11 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 configureRenderer(renderer, getPresetConfig(settings).pixelRatioCap);
 container.appendChild(renderer.domElement);
 
-// Procedural PMREM environment reflections
+// Keep the render target so its reflection texture and framebuffer release together.
+let environmentTarget;
 try {
-  scene.environment = createProceduralEnvMap(renderer);
+  environmentTarget = createProceduralEnvMap(renderer);
+  scene.environment = environmentTarget.texture;
 } catch {
   scene.environment = null;
 }
@@ -162,62 +176,10 @@ const lighting = new LightingSystem(scene, arenaFog);
 const postFX = new PostProcessingPipeline(renderer, scene, presentationCamera, window.innerWidth, window.innerHeight);
 const effects = new EffectsManager(scene);
 
-// Arena Floor (1024x1024 seeded diffuse, normal, roughness with 16 wet puddles)
-const { map: asphaltMap, roughnessMap: asphaltRough, normalMap: asphaltNormal } = createAsphaltTextures();
-const floor = new THREE.Mesh(
-  new THREE.PlaneGeometry(ARENA_SIZE, ARENA_SIZE),
-  new THREE.MeshStandardMaterial({
-    map: asphaltMap,
-    roughnessMap: asphaltRough,
-    normalMap: asphaltNormal,
-    normalScale: new THREE.Vector2(0.35, 0.35),
-    roughness: 0.85,
-    metalness: 0.06
-  })
-);
-floor.rotation.x = -Math.PI / 2;
-floor.receiveShadow = true;
-scene.add(floor);
-
-// Walls
-const concreteTex = createConcreteTexture();
-const wallMat = new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.85, metalness: 0.08 });
-[
-  [0, 1.2, -ARENA_SIZE / 2, ARENA_SIZE, 2.4, 1.2],
-  [0, 1.2, ARENA_SIZE / 2, ARENA_SIZE, 2.4, 1.2],
-  [-ARENA_SIZE / 2, 1.2, 0, 1.2, 2.4, ARENA_SIZE],
-  [ARENA_SIZE / 2, 1.2, 0, 1.2, 2.4, ARENA_SIZE]
-].forEach(([x, y, z, w, h, dep]) => {
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, dep), wallMat);
-  wall.position.set(x, y, z);
-  wall.castShadow = true;
-  wall.receiveShadow = true;
-  scene.add(wall);
-});
-
-// Crates (exact 2.2x2.2x2.2 AABB collision with reinforced exterior trim)
-const { map: crateMap, normalMap: crateNormal } = createCrateTexture();
-const crateMat = new THREE.MeshStandardMaterial({
-  map: crateMap,
-  normalMap: crateNormal,
-  normalScale: new THREE.Vector2(0.55, 0.55),
-  roughness: 0.42,
-  metalness: 0.28,
-  envMapIntensity: 1.6
-});
-const obstacles = [];
-[[-8, -8], [8, -8], [-8, 8], [8, 8], [0, -13], [0, 13], [-13, 0], [13, 0]].forEach(([x, z]) => {
-  const crate = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.2, 2.2), crateMat);
-  crate.position.set(x, 1.1, z);
-  crate.castShadow = true;
-  crate.receiveShadow = true;
-  decorateCrate(crate);
-  scene.add(crate);
-  obstacles.push({ x, z, halfW: 1.1, halfD: 1.1 });
-});
-
-// Non-collidable industrial perimeter props
-addPerimeterProps(scene, ARENA_SIZE);
+const obstacles = createArena(scene, ARENA_SIZE);
+const menuSet = new THREE.Group();
+addMenuSet(menuSet);
+scene.add(menuSet);
 
 // Weapons Config
 const WEAPONS = [
@@ -227,109 +189,13 @@ const WEAPONS = [
   { id: 'shotgun', name: 'RIOT SHOTGUN', type: 'gun', damage: 22, rate: 0.6, speed: 36, spread: 0.3, pellets: 6, pierce: false, moveMult: 0.98, bonusCrit: 0, falloff: true, ammo: 8, maxAmmo: 8, reload: 1.25, color: 0xff8c42 }
 ];
 
-// Player rig
-function createHumanoidPlayer() {
-  const group = new THREE.Group();
-  const armorMat = new THREE.MeshStandardMaterial({ color: 0x1e2c3d, roughness: 0.45, metalness: 0.55 });
-  const clothMat = new THREE.MeshStandardMaterial({ color: 0x2b3642, roughness: 0.75 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc99c7c, roughness: 0.65 });
-
-  const hipL = new THREE.Group();
-  hipL.position.set(-0.18, 0.75, 0);
-  const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.52, 4, 8), clothMat);
-  legL.position.y = -0.35; legL.castShadow = true;
-  hipL.add(legL);
-
-  const hipR = new THREE.Group();
-  hipR.position.set(0.18, 0.75, 0);
-  const legR = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.52, 4, 8), clothMat);
-  legR.position.y = -0.35; legR.castShadow = true;
-  hipR.add(legR);
-  group.add(hipL, hipR);
-
-  const torsoPivot = new THREE.Group();
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.36), armorMat);
-  torso.position.y = 1.12; torso.castShadow = true;
-  torsoPivot.add(torso);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), skinMat);
-  head.position.y = 1.68; head.castShadow = true;
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), armorMat);
-  helmet.position.y = 1.71; helmet.castShadow = true;
-  const visorMat = new THREE.MeshStandardMaterial({ color: 0x00dfff, emissive: 0x00dfff, emissiveIntensity: 3.0 });
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.12), visorMat);
-  visor.position.set(0, 1.68, 0.2);
-  torsoPivot.add(head, helmet, visor);
-
-  const armGeo = new THREE.CapsuleGeometry(0.1, 0.45, 4, 8);
-  const armL = new THREE.Mesh(armGeo, clothMat);
-  armL.position.set(-0.38, 1.15, 0.22); armL.rotation.x = -Math.PI / 3; armL.castShadow = true;
-  torsoPivot.add(armL);
-
-  const shoulderR = new THREE.Group();
-  shoulderR.position.set(0.36, 1.32, 0);
-  const armR = new THREE.Mesh(armGeo, clothMat);
-  armR.position.set(0, -0.18, 0.24); armR.rotation.x = -Math.PI / 2.4; armR.castShadow = true;
-  shoulderR.add(armR);
-  torsoPivot.add(shoulderR);
-
-  const gunMat = new THREE.MeshStandardMaterial({ color: 0x18202c, metalness: 0.85, roughness: 0.22 });
-  const smgMesh = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.72), gunMat);
-  smgMesh.position.set(0.28, 1.12, 0.56); smgMesh.castShadow = true;
-
-  const sniperMesh = new THREE.Group();
-  const sniperBody = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 1.35), gunMat);
-  const sniperRail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.15), new THREE.MeshBasicMaterial({ color: 0x00dfff }));
-  sniperRail.position.set(0, 0.09, 0.1);
-  sniperMesh.add(sniperBody, sniperRail);
-  sniperMesh.position.set(0.28, 1.12, 0.75);
-
-  const shotgunMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.92), new THREE.MeshStandardMaterial({ color: 0x3b2820, metalness: 0.7, roughness: 0.35 }));
-  shotgunMesh.position.set(0.28, 1.12, 0.6); shotgunMesh.castShadow = true;
-
-  const swordMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.06, 0.12, 1.45),
-    new THREE.MeshStandardMaterial({ color: 0x00dfff, emissive: 0x00dfff, emissiveIntensity: 2.2, metalness: 0.9, roughness: 0.1 })
-  );
-  swordMesh.position.set(0.34, 1.12, 0.85);
-  shoulderR.add(swordMesh);
-  torsoPivot.add(smgMesh, sniperMesh, shotgunMesh);
-  group.add(torsoPivot);
-
-  const dashRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.7, 0.92, 24),
-    new THREE.MeshBasicMaterial({ color: 0x00dfff, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
-  );
-  dashRing.rotation.x = -Math.PI / 2;
-  dashRing.position.y = 0.08;
-  dashRing.visible = false;
-  group.add(dashRing);
-
-  const flashMesh = new THREE.Mesh(
-    new THREE.ConeGeometry(0.22, 0.42, 6),
-    new THREE.MeshBasicMaterial({ color: 0xfff4cb, transparent: true, opacity: 0.92 })
-  );
-  flashMesh.rotation.x = Math.PI / 2;
-  flashMesh.position.set(0.28, 1.12, 1.2);
-  flashMesh.visible = false;
-  torsoPivot.add(flashMesh);
-
-  const muzzleLight = new THREE.PointLight(0xffb84d, 0, 5, 2);
-  muzzleLight.position.set(0.28, 1.15, 1.25);
-  torsoPivot.add(muzzleLight);
-
-  group.userData = {
-    hipL, hipR, shoulderR, torsoPivot, visorMat, dashRing,
-    weaponMeshes: { sword: swordMesh, smg: smgMesh, sniper: sniperMesh, shotgun: shotgunMesh },
-    weaponBasePos: { smg: { z: 0.56 }, sniper: { z: 0.75 }, shotgun: { z: 0.6 } },
-    muzzleLight, flashMesh, walkPhase: 0
-  };
-  scene.add(group);
-  return group;
-}
-
-const playerMesh = createHumanoidPlayer();
+const playerMesh = makeOperative();
 lighting.attachPlayerReadability(playerMesh);
+scene.add(playerMesh);
+const menuOperative = makeOperative();
+menuOperative.position.set(1.55, 0, -17.9);
+menuOperative.rotation.y = -.34;
+menuSet.add(menuOperative);
 
 // Combat-feedback event wiring (audio, camera, UI respond independently!)
 function computeSpatialAudio(worldX, worldZ) {
@@ -346,12 +212,13 @@ feedback.on(COMBAT_EVENTS.WEAPON_FIRED, (e) => {
   else if (e.weaponType === 'sniper') cameraCtrl.addImpulse('sniper', -d.x, -d.z);
   else if (e.weaponType === 'shotgun') cameraCtrl.addImpulse('shotgun', -d.x, -d.z);
   recoilAnim.trigger(e.weaponType);
+  playerMesh.userData.actor.playOnce('Recoil', e.weaponType === 'smg' ? .12 : .18);
   crosshairFiringTimer = 0.08;
 });
 
 feedback.on(COMBAT_EVENTS.MELEE_SWING, () => {
   sfx.playSwordSlash();
-  swordAnim.trigger();
+  playerMesh.userData.actor.playOnce('Slash', .2);
 });
 
 feedback.on(COMBAT_EVENTS.ENEMY_HIT, (e) => {
@@ -439,6 +306,7 @@ const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const aimPoint = new THREE.Vector3();
 
 let gameState = 'MENU';
+let playerMoving = false;
 let stateBeforePause = 'PLAYING';
 let isMouseDown = false;
 let isHardcore = false;
@@ -524,7 +392,11 @@ function applySettings() {
   sfx.setMusicVolume(settings.musicVolume);
   sfx.setSfxVolume(settings.sfxVolume);
 
-  presetBtns.forEach((btn) => btn.classList.toggle('active', btn.dataset.preset === settings.preset));
+  presetBtns.forEach((btn) => {
+    const active = btn.dataset.preset === settings.preset;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
   optShake.checked = settings.cameraShake;
   optHitStop.checked = settings.hitStop;
   optDmgNums.checked = settings.damageNumbers;
@@ -532,6 +404,8 @@ function applySettings() {
   optReducedFlash.checked = settings.reducedFlash;
   musicSlider.value = String(settings.musicVolume);
   volumeSlider.value = String(settings.sfxVolume);
+  updateVolumeLabel(musicSlider);
+  updateVolumeLabel(volumeSlider);
   muteBtn.textContent = sfx.muted ? 'MUTED' : 'SFX';
   muteBtn.classList.toggle('muted', sfx.muted);
   pauseMuteBtn.textContent = sfx.muted ? 'UNMUTE' : 'MUTE';
@@ -567,12 +441,9 @@ function saveBestRecord(rec) {
 }
 function renderBestRecordOnMenu() {
   const best = loadBestRecord();
-  if (best && best.score > 0) {
-    bestRecordEl.textContent = `PERSONAL BEST: ${best.score.toLocaleString()} PTS • WAVE ${best.wave} • ${best.kills} KILLS${best.hardcore ? ' (HC)' : ''}`;
-    bestRecordEl.classList.remove('hidden');
-  } else {
-    bestRecordEl.classList.add('hidden');
-  }
+  const formatted = String(best?.score ?? 0).padStart(6, '0');
+  bestRecordEl.textContent = formatted;
+  resultBest.textContent = formatted;
 }
 
 // Player & Run State
@@ -583,7 +454,7 @@ const player = {
   reloading: false, reloadTimer: 0, reloadDuration: 1, activeReloadLocked: false, activeReloadBoost: false,
   fireCooldown: 0,
   dashCharges: 1, maxDashCharges: 1, dashRechargeTimer: 0, dashMaxCooldown: 2.2,
-  dashTimer: 0, dashAfterimageTimer: 0, dashDirX: 0, dashDirZ: 0, dashInvulnTimer: 0, dashHitSet: new Set(),
+  dashTimer: 0, dashAfterimageTimer: 0, dashImages: 0, dashDirX: 0, dashDirZ: 0, dashInvulnTimer: 0, dashHitSet: new Set(),
   dmgMult: 1, rateMult: 1, reloadMult: 1,
   pierceAll: false, ricochetCount: 0, explosiveLevel: 0,
   lifesteal: 0, dashShock: false, swordArcMult: 1, swordRangeMult: 1, swordDmgMult: 1,
@@ -700,20 +571,23 @@ function selectWeapon(idx, isUserSwitch = false) {
   crosshairEl.classList.remove('reloading');
   weaponSlots.forEach((el, i) => {
     el.classList.toggle('active', i === idx);
+    el.setAttribute('aria-pressed', String(i === idx));
     const wSlot = WEAPONS[i];
     el.classList.toggle('empty', wSlot.type === 'gun' && wSlot.ammo === 0);
   });
   const w = WEAPONS[idx];
-  Object.entries(playerMesh.userData.weaponMeshes).forEach(([id, mesh]) => {
-    mesh.visible = id === w.id;
-  });
+  playerMesh.userData.equip(w.id);
+  currentWeaponIcon.innerHTML = weaponIcon(w.id);
   enhancedAmmoBadge.classList.toggle('hidden', !player.activeReloadBoost || w.type === 'melee');
   updateHUD();
 }
 
-weaponSlots.forEach((el, idx) => el.addEventListener('click', () => {
-  if (gameState === 'PLAYING') selectWeapon(idx, true);
-}));
+weaponSlots.forEach((el, idx) => {
+  el.querySelector('kbd').insertAdjacentHTML('afterend', weaponIcon(WEAPONS[idx].id));
+  el.addEventListener('click', () => {
+    if (gameState === 'PLAYING') selectWeapon(idx, true);
+  });
+});
 
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
@@ -721,6 +595,10 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     showPerfOverlay = !showPerfOverlay;
     perfOverlay.classList.toggle('hidden', !showPerfOverlay);
+    return;
+  }
+  if (!settingsModal.classList.contains('hidden')) {
+    if (k === 'escape') { e.preventDefault(); closeSettings(); }
     return;
   }
   if ((k === 'escape' || k === 'p') && !e.repeat) {
@@ -765,7 +643,7 @@ window.addEventListener('mousemove', (e) => {
     else if (Math.hypot(e.clientX - aimOrigin.x, e.clientY - aimOrigin.y) >= 24) markTutorialDone('aim');
   }
 });
-window.addEventListener('mousedown', (e) => { if (e.button === 0) isMouseDown = true; });
+renderer.domElement.addEventListener('mousedown', (e) => { if (e.button === 0) isMouseDown = true; });
 window.addEventListener('mouseup', (e) => { if (e.button === 0) isMouseDown = false; });
 window.addEventListener('blur', () => {
   clearHeldInputs();
@@ -790,13 +668,48 @@ startBtn.addEventListener('click', startGame);
 resumeBtn.addEventListener('click', resumeGame);
 restartBtn.addEventListener('click', startGame);
 quitBtn.addEventListener('click', quitToMenu);
+retryBtn.addEventListener('click', startGame);
+document.getElementById('result-menu-btn').addEventListener('click', quitToMenu);
+for (const id of ['settings-btn', 'pause-settings-btn']) {
+  document.getElementById(id).addEventListener('click', openSettings);
+}
+closeSettingsBtn.addEventListener('click', closeSettings);
+
+let settingsTrigger;
+function openSettings(event) {
+  settingsTrigger = event.currentTarget;
+  settingsModal.classList.remove('hidden');
+  (gameState === 'PAUSED' ? pauseModal : overlay).inert = true;
+  closeSettingsBtn.focus();
+}
+
+function closeSettings() {
+  settingsModal.classList.add('hidden');
+  (gameState === 'PAUSED' ? pauseModal : overlay).inert = false;
+  settingsTrigger?.focus();
+}
+
+window.addEventListener('keydown', (event) => {
+  if (event.key !== 'Tab') return;
+  const dialog = [settingsModal, pauseModal, buffModal, resultModal]
+    .find((screen) => !screen.classList.contains('hidden'));
+  if (!dialog) return;
+  const buttons = [...dialog.querySelectorAll('button, input')]
+    .filter((control) => !control.disabled && control.getClientRects().length);
+  if (!buttons.length) return;
+  const edge = event.shiftKey ? buttons[0] : buttons.at(-1);
+  if (document.activeElement === edge || !dialog.contains(document.activeElement)) {
+    event.preventDefault();
+    (event.shiftKey ? buttons.at(-1) : buttons[0]).focus();
+  }
+});
 
 function resetRunState() {
   clearHeldInputs();
   clearAllEntities();
   hitStop.reset();
   comboAnnouncer.reset();
-  swordAnim.reset();
+  playerMesh.userData.actor.reset();
   recoilAnim.reset();
   lighting.setPreset('normal', true);
 
@@ -832,10 +745,6 @@ function resetRunState() {
   playerMesh.rotation.y = 0;
   playerMesh.userData.flashMesh.visible = false;
   playerMesh.userData.muzzleLight.intensity = 0;
-  playerMesh.userData.hipL.rotation.x = 0;
-  playerMesh.userData.hipR.rotation.x = 0;
-  playerMesh.userData.torsoPivot.rotation.y = 0;
-  playerMesh.userData.shoulderR.rotation.set(0, 0, 0);
   playerMesh.userData.dashRing.visible = false;
   playerMesh.userData.visorMat.emissive.setHex(0x00dfff);
 
@@ -871,7 +780,9 @@ function startGame() {
   gameState = 'PLAYING';
   stateBeforePause = 'PLAYING';
   overlay.classList.add('hidden');
+  resultModal.classList.add('hidden');
   buffModal.classList.add('hidden');
+  buffModal.inert = false;
   pauseModal.classList.add('hidden');
   hud.classList.remove('hidden');
   hardcoreBadge.classList.toggle('hidden', !isHardcore);
@@ -892,6 +803,8 @@ function pauseGame() {
   sfx.pauseMusic();
   setReticleVisible(false);
   pauseModal.classList.remove('hidden');
+  buffModal.inert = true;
+  resumeBtn.focus();
 }
 
 function resumeGame() {
@@ -899,9 +812,12 @@ function resumeGame() {
   pauseModal.classList.add('hidden');
   clearHeldInputs();
   gameState = stateBeforePause;
+  buffModal.inert = false;
   if (gameState === 'PLAYING') {
     sfx.resumeMusic();
     setReticleVisible(true);
+  } else {
+    buffCardsEl.querySelector('button')?.focus({ preventScroll: true });
   }
   lastTime = performance.now();
 }
@@ -914,11 +830,10 @@ function quitToMenu() {
   pauseModal.classList.add('hidden');
   buffModal.classList.add('hidden');
   hud.classList.add('hidden');
+  buffModal.inert = false;
+  resultModal.classList.add('hidden');
   overlay.classList.remove('hidden');
-  overlayTitle.innerHTML = 'NEON<br/>QUARANTINE';
-  overlayDesc.textContent = 'Survive the bio-mechanical outbreak. Hold the perimeter under neon rain.';
-  finalStats.classList.add('hidden');
-  startBtn.textContent = 'DEPLOY TO SECTOR';
+  startBtn.focus();
   renderBestRecordOnMenu();
 }
 
@@ -936,9 +851,8 @@ function gameOver() {
   hud.classList.add('hidden');
   buffModal.classList.add('hidden');
   pauseModal.classList.add('hidden');
-  overlay.classList.remove('hidden');
-  overlayTitle.innerHTML = 'SECTOR<br/>OVERRUN';
-  overlayDesc.textContent = 'Your vitals flatlined. Ready for redeployment?';
+  resultModal.classList.remove('hidden');
+  retryBtn.focus();
 
   const best = loadBestRecord();
   if ((!best || score > best.score) && score > 0) {
@@ -949,7 +863,6 @@ function gameOver() {
   }
   renderBestRecordOnMenu();
 
-  finalStats.classList.remove('hidden');
   finalScore.textContent = score.toLocaleString();
   finalWave.textContent = wave;
   finalKills.textContent = kills;
@@ -957,7 +870,6 @@ function gameOver() {
   const acc = shotsFired > 0 ? Math.min(100, Math.round((shotsHit / shotsFired) * 100)) : 0;
   finalAcc.textContent = `${acc}%`;
   finalDmg.textContent = Math.round(damageDealt).toLocaleString();
-  startBtn.textContent = 'REDEPLOY';
 }
 
 function startWave(w) {
@@ -1044,20 +956,28 @@ function showBuffSelection() {
   }
   activeBuffChoices.forEach((b, idx) => {
     const stack = perkStacks[b.id] || 0;
-    const card = document.createElement('div');
+    const card = document.createElement('button');
+    card.type = 'button';
     card.className = `buff-card rarity-${b.rarity}`;
     card.innerHTML = `
       <div class="buff-card-meta">
-        <span class="buff-rarity">${b.rarity.toUpperCase()} [${idx + 1}]</span>
+        <span class="buff-rarity">${b.rarity.toUpperCase()}</span>
         <span class="buff-stack">STACK ${stack}/${b.maxStacks}</span>
       </div>
       <h3>${b.title}</h3>
+      ${perkIcon(b.id)}
       <p>${b.desc}</p>
+      <kbd>[${idx + 1}]</kbd>
     `;
     card.onclick = () => applyBuffChoice(b);
     buffCardsEl.appendChild(card);
   });
+  document.getElementById('buff-heading').textContent = `WAVE ${String(wave).padStart(2,'0')} CLEARED`;
+  document.getElementById('upgrade-wave').textContent = String(wave).padStart(2,'0');
+  document.getElementById('upgrade-kills').textContent = String(kills).padStart(4,'0');
+  document.getElementById('upgrade-score').textContent = String(score).padStart(6,'0');
   buffModal.classList.remove('hidden');
+  buffCardsEl.querySelector('button')?.focus({ preventScroll: true });
   updateHUD();
 }
 
@@ -1079,6 +999,7 @@ function tryDash() {
   player.dashDirZ = dz / len;
   player.dashTimer = 0.16;
   player.dashAfterimageTimer = 0;
+  player.dashImages = 0;
   player.dashInvulnTimer = 0.2;
   player.dashHitSet.clear();
   feedback.emit(COMBAT_EVENTS.DASH_STARTED, { position: { x: player.x, z: player.z }, direction: { x: player.dashDirX, z: player.dashDirZ } });
@@ -1180,7 +1101,7 @@ function attack() {
           const nx = dx / (dist || 1), nz = dz / (dist || 1);
           const kbImpulse = (11.5 / z.mass) / (1 + z.staggerResist * 0.8);
           z.staggerResist = Math.min(3.5, z.staggerResist + 0.65);
-          damageZombie(z, isCrit ? dmg * 2 : dmg, nx * kbImpulse, nz * kbImpulse, isCrit, 'sword', currentShotId, 16, 8, 0.08);
+          damageZombie(z, isCrit ? dmg * 2 : dmg, nx * kbImpulse, nz * kbImpulse, isCrit, 'sword', currentShotId, 16, 8);
         }
       }
     }
@@ -1197,6 +1118,13 @@ function attack() {
   player.fireCooldown += w.rate * player.rateMult;
 
   const baseAngle = player.rotY;
+  const muzzle = playerMesh.userData.logicalMuzzles[w.id];
+  const muzzleX = player.x + Math.sin(baseAngle) * muzzle.z + Math.cos(baseAngle) * muzzle.x;
+  const muzzleZ = player.z + Math.cos(baseAngle) * muzzle.z - Math.sin(baseAngle) * muzzle.x;
+  const clearMuzzle = Math.abs(muzzleX) < HALF_ARENA && Math.abs(muzzleZ) < HALF_ARENA &&
+    hasLineOfSight(player.x, player.z, muzzleX, muzzleZ, obstacles);
+  const bx = clearMuzzle ? muzzleX : player.x;
+  const bz = clearMuzzle ? muzzleZ : player.z;
   const aimDirX = Math.sin(baseAngle), aimDirZ = Math.cos(baseAngle);
   feedback.emit(COMBAT_EVENTS.WEAPON_FIRED, {
     position: { x: player.x, z: player.z },
@@ -1211,8 +1139,6 @@ function attack() {
   for (let p = 0; p < w.pellets; p++) {
     shotsFired++;
     const angle = baseAngle + (Math.random() - 0.5) * w.spread;
-    const bx = player.x + Math.sin(angle) * 1.1 + Math.cos(angle) * 0.28;
-    const bz = player.z + Math.cos(angle) * 1.1 - Math.sin(angle) * 0.28;
 
     const mesh = acquirePooledMesh(pools.bullets, bulletGeo, bulletMat);
     mesh.position.set(bx, 1.12, bz);
@@ -1259,10 +1185,10 @@ function attack() {
     muzzleLightPeak = settings.reducedFlash ? 11 : 28;
     muzzleLightDuration = 0.1;
     ml.distance = 8;
-    effects.spawnShotgunCone(player.x, player.z, baseAngle);
+    effects.spawnShotgunCone(bx, bz, baseAngle, w.spread);
   }
   fm.visible = true;
-  fm.rotation.z = Math.random() * Math.PI;
+  fm.rotation.y = Math.random() * Math.PI;
   ml.intensity = muzzleLightPeak;
   muzzleLightTimer = muzzleLightDuration;
   effects.spawnShellCasing(player.x, 1.15, player.z, baseAngle);
@@ -1286,12 +1212,12 @@ function triggerExplosion(x, z, radius, damage, hitsPlayer = true, sourceZombie 
     if (dist < radius + z2.radius) {
       const falloff = Math.max(0.4, 1 - dist / (radius + z2.radius));
       const nx = (z2.x - x) / (dist || 1), nz = (z2.z - z) / (dist || 1);
-      damageZombie(z2, damage * falloff, nx * (8 / z2.mass), nz * (8 / z2.mass), false, 'explosion', null, 6, 4, 0.08);
+      damageZombie(z2, damage * falloff, nx * (8 / z2.mass), nz * (8 / z2.mass), false, 'explosion', null, 6, 4);
     }
   }
 }
 
-function damageZombie(z, dmg, knockVx = 0, knockVz = 0, isCrit = false, weaponId = 'smg', shotId = null, particleCount = 5, sparkCount = 4, flashDur = 0.05, suppressText = false) {
+function damageZombie(z, dmg, knockVx = 0, knockVz = 0, isCrit = false, weaponId = 'smg', shotId = null, particleCount = 5, sparkCount = 4, suppressText = false) {
   if (!z || z.dying) return false;
   if (player.frostLevel > 0) z.slowTimer = Math.max(z.slowTimer, 1.5 + player.frostLevel * 0.5);
 
@@ -1317,7 +1243,8 @@ function damageZombie(z, dmg, knockVx = 0, knockVz = 0, isCrit = false, weaponId
   damageDealt += dmg;
 
   const kLen = Math.hypot(knockVx, knockVz) || 1;
-  triggerEnemyHitReaction(z, knockVx / kLen, knockVz / kLen, flashColor, flashDur);
+  z.flashStrength = settings.reducedFlash ? .44 : 1.85;
+  triggerEnemyHitReaction(z, knockVx / kLen, knockVz / kLen, flashColor, hitShield ? .08 : isCrit ? .10 : .05);
 
   if (isCrit) feedback.emit(COMBAT_EVENTS.CRITICAL_HIT, { position: { x: z.x, z: z.z }, damage: dmg, weaponType: weaponId, enemyType: z.type, isCrit: true });
   else if (!brokeShield) feedback.emit(COMBAT_EVENTS.ENEMY_HIT, { position: { x: z.x, z: z.z }, damage: dmg, weaponType: weaponId, enemyType: z.type, isCrit: false });
@@ -1338,6 +1265,7 @@ function damageZombie(z, dmg, knockVx = 0, knockVz = 0, isCrit = false, weaponId
     z.dying = true;
     z.deathDuration = DEATH_DURATIONS[z.type] || 0.45;
     z.deathTimer = z.deathDuration;
+    z.model.playOnce('Death', z.deathDuration);
     if (z.dangerRing) { releasePooledMesh(pools.rings, z.dangerRing); z.dangerRing = null; }
     if (z.shieldRing) { releasePooledMesh(pools.rings, z.shieldRing); z.shieldRing = null; }
     if (z.slamRing) { releasePooledMesh(pools.rings, z.slamRing); z.slamRing = null; }
@@ -1386,142 +1314,14 @@ const ZOMBIE_CONFIG = {
   boss:     { hp: 900, speed: 3.2, speedWave: 0.1, scale: 2.15, mass: 6.0, skin: 0x4b1d28, cloth: 0x1c141c, eye: 0xff286c, score: 1500, dmg: 34, atkCd: 1.15 }
 };
 
-const zombieSharedGeos = new Map();
-const zombieSharedMats = {
-  boot: new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.9 }),
-  wound: new THREE.MeshStandardMaterial({ color: 0x5c0a0a, roughness: 0.4, metalness: 0.1 }),
-  armor: new THREE.MeshStandardMaterial({ color: 0x2b2d33, metalness: 0.8, roughness: 0.35 }),
-  sac: new THREE.MeshStandardMaterial({ color: 0x8cff00, emissive: 0x55aa00, emissiveIntensity: 1.8, roughness: 0.3 }),
-  core: new THREE.MeshStandardMaterial({ color: 0xff5500, emissive: 0xff4400, emissiveIntensity: 2.8, roughness: 0.2 }),
-  hood: new THREE.MeshStandardMaterial({ color: 0x160c24, roughness: 0.9 })
-};
 const zombiePools = new Map();
-
-function getZombieGeos(type) {
-  let g = zombieSharedGeos.get(type);
-  if (g) return g;
-  const s = ZOMBIE_CONFIG[type].scale;
-  g = {
-    legGeo: new THREE.CapsuleGeometry(0.11 * s, 0.46 * s, 6, 10),
-    bootGeo: new THREE.BoxGeometry(0.18 * s, 0.14 * s, 0.28 * s),
-    torsoGeo: new THREE.CylinderGeometry(0.28 * s, 0.23 * s, 0.68 * s, 10),
-    headGeo: new THREE.SphereGeometry(0.21 * s, 14, 14),
-    jawGeo: new THREE.BoxGeometry(0.22 * s, 0.12 * s, 0.2 * s),
-    eyeGeo: new THREE.SphereGeometry(0.042 * s, 8, 8),
-    armGeo: new THREE.CapsuleGeometry(0.085 * s, 0.48 * s, 6, 8),
-    woundGeo: type === 'shambler' ? new THREE.BoxGeometry(0.24 * s, 0.22 * s, 0.06 * s) : null,
-    pauldronGeo: (type === 'brute' || type === 'boss') ? new THREE.SphereGeometry(0.22 * s, 10, 10) : null,
-    chestPlateGeo: (type === 'brute' || type === 'boss') ? new THREE.BoxGeometry(0.54 * s, 0.42 * s, 0.38 * s) : null,
-    sac1Geo: type === 'spitter' ? new THREE.SphereGeometry(0.18 * s, 10, 10) : null,
-    sac2Geo: type === 'spitter' ? new THREE.SphereGeometry(0.15 * s, 10, 10) : null,
-    coreGeo: (type === 'exploder' || type === 'boss') ? new THREE.SphereGeometry(0.28 * s, 12, 12) : null,
-    hoodGeo: type === 'phantom' ? new THREE.ConeGeometry(0.34 * s, 0.55 * s, 8) : null
-  };
-  zombieSharedGeos.set(type, g);
-  zombiePools.set(type, []);
-  return g;
-}
+let zombiePhase = 0;
 
 function acquireZombieRig(type) {
-  const geos = getZombieGeos(type);
-  const pool = zombiePools.get(type);
-  if (pool.length > 0) {
-    const rig = pool.pop();
-    scene.add(rig.group);
-    return rig;
-  }
-
-  const cfg = ZOMBIE_CONFIG[type];
-  const s = cfg.scale;
-  const isPhantom = type === 'phantom';
-
-  // Per-instance materials so hit-flash never flashes every enemy of the same type
-  const skinMat = new THREE.MeshStandardMaterial({ color: cfg.skin, roughness: 0.72, metalness: 0.05, transparent: isPhantom, opacity: isPhantom ? 0.78 : 1 });
-  const clothMat = new THREE.MeshStandardMaterial({ color: cfg.cloth, roughness: 0.88, transparent: isPhantom, opacity: isPhantom ? 0.72 : 1 });
-  const eyeMat = getBasicMat(cfg.eye);
-  const flashMats = [
-    { mat: skinMat, baseEmissive: 0x000000, baseEmissiveIntensity: 0 },
-    { mat: clothMat, baseEmissive: 0x000000, baseEmissiveIntensity: 0 }
-  ];
-
-  const group = new THREE.Group();
-  const hipL = new THREE.Group();
-  hipL.position.set(-0.17 * s, 0.74 * s, 0);
-  const legL = new THREE.Mesh(geos.legGeo, clothMat);
-  legL.position.y = -0.32 * s; legL.castShadow = true;
-  const bootL = new THREE.Mesh(geos.bootGeo, zombieSharedMats.boot);
-  bootL.position.set(0, -0.64 * s, 0.04 * s);
-  hipL.add(legL, bootL);
-
-  const hipR = new THREE.Group();
-  hipR.position.set(0.17 * s, 0.74 * s, 0);
-  const legR = new THREE.Mesh(geos.legGeo, clothMat);
-  legR.position.y = -0.32 * s; legR.castShadow = true;
-  const bootR = new THREE.Mesh(geos.bootGeo, zombieSharedMats.boot);
-  bootR.position.set(0, -0.64 * s, 0.04 * s);
-  hipR.add(legR, bootR);
-  group.add(hipL, hipR);
-
-  const upperBody = new THREE.Group();
-  const torso = new THREE.Mesh(geos.torsoGeo, clothMat);
-  torso.position.y = 1.08 * s; torso.scale.set(1.1, 1, 0.72); torso.castShadow = true;
-  upperBody.add(torso);
-
-  const head = new THREE.Mesh(geos.headGeo, skinMat);
-  head.position.y = 1.62 * s; head.scale.set(0.92, 1.05, 0.98); head.castShadow = true;
-  const jaw = new THREE.Mesh(geos.jawGeo, skinMat);
-  jaw.position.set(0, 1.48 * s, 0.06 * s);
-  upperBody.add(head, jaw);
-
-  const eyeL = new THREE.Mesh(geos.eyeGeo, eyeMat);
-  eyeL.position.set(-0.075 * s, 1.64 * s, 0.18 * s);
-  const eyeR = new THREE.Mesh(geos.eyeGeo, eyeMat);
-  eyeR.position.set(0.075 * s, 1.64 * s, 0.18 * s);
-  upperBody.add(eyeL, eyeR);
-
-  const armL = new THREE.Mesh(geos.armGeo, skinMat);
-  armL.position.set(-0.35 * s, 1.2 * s, 0.3 * s);
-  armL.rotation.x = type === 'runner' ? -Math.PI / 3.2 : -Math.PI / 2.2; armL.castShadow = true;
-  const armR = new THREE.Mesh(geos.armGeo, skinMat);
-  armR.position.set(0.35 * s, 1.2 * s, 0.3 * s);
-  armR.rotation.x = type === 'runner' ? -Math.PI / 3.2 : -Math.PI / 2.2; armR.castShadow = true;
-  upperBody.add(armL, armR);
-
-  let accent = null;
-  let bossCoreMat = null;
-  if (type === 'shambler') {
-    const wound = new THREE.Mesh(geos.woundGeo, zombieSharedMats.wound);
-    wound.position.set(0.05 * s, 1.12 * s, 0.18 * s);
-    upperBody.add(wound);
-  } else if (type === 'brute' || type === 'boss') {
-    const pL = new THREE.Mesh(geos.pauldronGeo, zombieSharedMats.armor); pL.position.set(-0.38 * s, 1.38 * s, 0);
-    const pR = new THREE.Mesh(geos.pauldronGeo, zombieSharedMats.armor); pR.position.set(0.38 * s, 1.38 * s, 0);
-    const cp = new THREE.Mesh(geos.chestPlateGeo, zombieSharedMats.armor); cp.position.set(0, 1.16 * s, 0);
-    upperBody.add(pL, pR, cp);
-    if (type === 'boss') {
-      bossCoreMat = new THREE.MeshStandardMaterial({ color: 0xff286c, emissive: 0xff286c, emissiveIntensity: 2.6, roughness: 0.2 });
-      accent = new THREE.Mesh(geos.coreGeo, bossCoreMat);
-      accent.position.set(0, 1.15 * s, 0.2 * s);
-      upperBody.add(accent);
-    }
-  } else if (type === 'spitter') {
-    const sac1 = new THREE.Mesh(geos.sac1Geo, zombieSharedMats.sac); sac1.position.set(-0.14 * s, 1.24 * s, -0.22 * s);
-    const sac2 = new THREE.Mesh(geos.sac2Geo, zombieSharedMats.sac); sac2.position.set(0.16 * s, 1.12 * s, -0.20 * s);
-    upperBody.add(sac1, sac2);
-    accent = sac1;
-  } else if (type === 'exploder') {
-    accent = new THREE.Mesh(geos.coreGeo, zombieSharedMats.core);
-    accent.position.set(0, 1.08 * s, 0.08 * s);
-    upperBody.add(accent);
-  } else if (type === 'phantom') {
-    const hood = new THREE.Mesh(geos.hoodGeo, zombieSharedMats.hood);
-    hood.position.set(0, 1.72 * s, -0.02 * s);
-    upperBody.add(hood);
-  }
-
-  group.add(upperBody);
-  scene.add(group);
-  return { group, hipL, hipR, upperBody, accent, bossCoreMat, flashMats };
+  if (!zombiePools.has(type)) zombiePools.set(type, []);
+  const model = zombiePools.get(type).pop() || createActor(type);
+  scene.add(model.root);
+  return model;
 }
 
 function releaseZombieMesh(z) {
@@ -1533,7 +1333,7 @@ function releaseZombieMesh(z) {
   if (hpEl) { hpEl.remove(); enemyHpBarEls.delete(z); }
   z.mesh.visible = false;
   const pool = zombiePools.get(z.type);
-  if (pool) pool.push({ group: z.mesh, hipL: z.hipL, hipR: z.hipR, upperBody: z.upperBody, accent: z.accent, bossCoreMat: z.bossCoreMat, flashMats: z.flashMats });
+  if (pool) pool.push(z.model);
 }
 
 function pickEnemyType() {
@@ -1593,17 +1393,17 @@ function materializeZombie(type, x, z) {
   }
 
   if (rig.bossCoreMat) rig.bossCoreMat.emissiveIntensity = 2.6;
-  rig.group.position.set(x, 0, z);
+  rig.root.position.set(x, 0, z);
 
   const zObj = {
-    mesh: rig.group, hipL: rig.hipL, hipR: rig.hipR, upperBody: rig.upperBody, accent: rig.accent,
+    mesh: rig.root, model: rig,
     bossCoreMat: rig.bossCoreMat, flashMats: rig.flashMats,
     type, x, z, prevX: x, prevZ: z, rotY: 0, prevRotY: 0,
     hp: maxHp, maxHp, shieldHp: maxShield, maxShield,
     speed: (cfg.speed + wave * cfg.speedWave) * wavePlan.modifier.speedMult,
     mass: cfg.mass, radius: 0.6 * s,
     score: cfg.score, eyeColor: cfg.eye, dmg: cfg.dmg, atkCd: cfg.atkCd,
-    phase: Math.random() * Math.PI * 2,
+    phase: (zombiePhase++ * .61803398875) % 1,
     surroundAngle: Math.random() * Math.PI * 2,
     surroundRadius: type === 'shambler' ? 1.4 + Math.random() * 1.1 : 0.4,
     strafeSign: Math.random() < 0.5 ? 1 : -1,
@@ -1643,7 +1443,11 @@ const hudCache = {
 
 function updateHUD() {
   const hpWidth = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
-  if (hudCache.hpWidth !== hpWidth) { hudCache.hpWidth = hpWidth; hpBar.style.width = hpWidth; }
+  if (hudCache.hpWidth !== hpWidth) {
+    hudCache.hpWidth = hpWidth;
+    hpBar.style.width = hpWidth;
+    hpBar.classList.toggle('low', player.hp <= player.maxHp * .3);
+  }
 
   const nextHpText = `${Math.max(0, Math.ceil(player.hp))} / ${player.maxHp}`;
   if (hudCache.hpText !== nextHpText) { hudCache.hpText = nextHpText; hpText.textContent = nextHpText; }
@@ -1684,10 +1488,10 @@ function updateHUD() {
   if (hudCache.killsText !== nextKills) { hudCache.killsText = nextKills; killsText.textContent = nextKills; }
 
   const w = WEAPONS[player.weaponIdx];
-  const nextWeaponName = `${w.name} [1-4]`;
+  const nextWeaponName = w.name;
   if (hudCache.weaponName !== nextWeaponName) { hudCache.weaponName = nextWeaponName; weaponNameEl.textContent = nextWeaponName; }
 
-  const nextAmmoHtml = w.type === 'melee' ? '∞' : `${w.ammo} <span class="muted">/ ${w.maxAmmo}</span>`;
+  const nextAmmoHtml = w.type === 'melee' ? '' : `${w.ammo} <span class="muted">/ ${w.maxAmmo}</span>`;
   if (hudCache.ammoHtml !== nextAmmoHtml) { hudCache.ammoHtml = nextAmmoHtml; ammoText.innerHTML = nextAmmoHtml; }
 
   if (player.reloading) {
@@ -1905,8 +1709,9 @@ function stepSimulation(dt) {
     isMoving = true;
 
     player.dashAfterimageTimer -= dt;
-    if (player.dashAfterimageTimer <= 0) {
-      player.dashAfterimageTimer = 0.025;
+    if (player.dashAfterimageTimer <= 0 && player.dashImages < 5) {
+      player.dashAfterimageTimer += 0.025;
+      player.dashImages++;
       effects.spawnDashAfterimage(player.x, player.z, player.rotY);
     }
     effects.spawnDashTrailSegment(prevPx, prevPz, player.x, player.z);
@@ -1917,7 +1722,7 @@ function stepSimulation(dt) {
         const dist = Math.hypot(z.x - player.x, z.z - player.z);
         if (dist < 2.4 + z.radius) {
           player.dashHitSet.add(z);
-          damageZombie(z, 38 * player.dmgMult, ((z.x - player.x) / (dist || 1)) * 10 / z.mass, ((z.z - player.z) / (dist || 1)) * 10 / z.mass, false, 'dash', null, 8, 6, 0.06);
+          damageZombie(z, 38 * player.dmgMult, ((z.x - player.x) / (dist || 1)) * 10 / z.mass, ((z.z - player.z) / (dist || 1)) * 10 / z.mass, false, 'dash', null, 8, 6);
         }
       }
     }
@@ -1939,15 +1744,7 @@ function stepSimulation(dt) {
   player.vx = (player.x - prevPx) / dt;
   player.vz = (player.z - prevPz) / dt;
 
-  if (isMoving) {
-    playerMesh.userData.walkPhase += dt * 15;
-    const swing = Math.sin(playerMesh.userData.walkPhase) * 0.7;
-    playerMesh.userData.hipL.rotation.x = swing;
-    playerMesh.userData.hipR.rotation.x = -swing;
-  } else {
-    playerMesh.userData.hipL.rotation.x = 0;
-    playerMesh.userData.hipR.rotation.x = 0;
-  }
+  playerMoving = isMoving;
 
   // Aiming strictly uses the STABLE LOGICAL CAMERA (zero shake contamination!)
   raycaster.setFromCamera(mouse, cameraCtrl.logical);
@@ -2007,9 +1804,12 @@ function stepSimulation(dt) {
     const segEndZ = res.blocked ? res.blockZ : (!b.pierce && res.hits.length > 0 ? res.hits[0].z : b.z);
     if (b.weaponId === 'sniper') {
       b.pathSegments.push({ x0: segStartX, z0: segStartZ, x1: segEndX, z1: segEndZ });
-      effects.spawnBulletTracer(segStartX, segStartZ, segEndX, segEndZ, 0x9cf7ff, 0.11, 0.32);
+      effects.spawnBulletTracer(segStartX, segStartZ, segEndX, segEndZ, 0x9cf7ff, 0.065, 0.075);
     } else if (b.weaponId === 'smg' && (res.hits.length > 0 || res.blocked)) {
-      effects.spawnBulletTracer(segStartX, segStartZ, segEndX, segEndZ, 0xffe484, 0.055, 0.035);
+      const travel = Math.hypot(segEndX - segStartX, segEndZ - segStartZ);
+      const frac = Math.min(1, .85 / (travel || 1));
+      effects.spawnBulletTracer(segEndX + (segStartX-segEndX)*frac, segEndZ + (segStartZ-segEndZ)*frac,
+        segEndX, segEndZ, 0xffe484, .055, .035);
     }
 
     for (const hit of res.hits) {
@@ -2034,7 +1834,6 @@ function stepSimulation(dt) {
           isCrit, b.weaponId, b.shotId,
           isSniper ? 20 : isShotgun ? 3 : 5,
           isSniper ? 12 : isShotgun ? 2 : 4,
-          isSniper ? 0.1 : isShotgun ? 0.08 : 0.05,
           isShotgun // aggregate shotgun damage numbers!
         );
 
@@ -2206,9 +2005,10 @@ function stepSimulation(dt) {
     if (z.type === 'spitter') {
       if (z.spitWindup > 0) {
         z.spitWindup -= dt;
-        if (z.accent) z.accent.scale.setScalar(1 + Math.sin(z.spitWindup * 26) * 0.35 + 0.3);
+        z.model.pulse(1.28 + Math.sin(z.spitWindup * 26) * .25);
         if (z.spitWindup <= 0) {
-          if (z.accent) z.accent.scale.setScalar(1);
+          z.model.pulse(1);
+          z.model.playOnce('Attack', .28);
           const leadT = wave >= 3 ? Math.min(0.45, dist / 28) : 0;
           const baseAngle = Math.atan2(player.x + player.vx * leadT - z.x, player.z + player.vz * leadT - z.z);
           const shots = wave >= 5 ? [-0.14, 0, 0.14] : [0];
@@ -2266,7 +2066,7 @@ function stepSimulation(dt) {
       if (z.fuseTimer > 0) {
         z.fuseTimer -= dt;
         if (z.dangerRing) { z.dangerRing.visible = true; z.dangerRing.position.set(z.x, 0.05, z.z); }
-        if (z.accent) z.accent.scale.setScalar(1 + Math.sin(z.fuseTimer * 40) * 0.35 + 0.25);
+        z.model.pulse(1.3 + Math.sin(z.fuseTimer * 40) * .33);
         if (z.fuseTimer <= 0) { z.hp = 0; damageZombie(z, 999); continue; }
       } else {
         const steer = computeObstacleAvoidance(z.x, z.z, player.x, player.z, z.radius, obstacles);
@@ -2307,6 +2107,7 @@ function stepSimulation(dt) {
       z.slamWindup -= dt;
       if (z.slamWindup <= 0) {
         if (z.slamRing && z.shockwaveWindup <= 0) z.slamRing.visible = false;
+        z.model.playOnce('Attack', .38);
         effects.spawnShockwave(z.x, z.z, slamRange, 0xff286c, 0.25, 0.3);
         if (Math.hypot(player.x - z.x, player.z - z.z) < slamRange) damagePlayer(z.dmg);
         z.attackCooldown = z.atkCd;
@@ -2318,6 +2119,7 @@ function stepSimulation(dt) {
         sfx.playEnemyAttack(sp.pan, sp.dist);
       } else {
         z.attackCooldown = z.atkCd;
+        z.model.playOnce('Attack', .32);
         sfx.playEnemyAttack(sp.pan, sp.dist);
         damagePlayer(z.dmg);
       }
@@ -2397,9 +2199,10 @@ function applyInterpolatedTransforms(alpha) {
 }
 
 let lastTime = performance.now();
+let animationFrame;
 
 function animate(now) {
-  requestAnimationFrame(animate);
+  animationFrame = requestAnimationFrame(animate);
   const frameDt = Math.min((now - lastTime) / 1000, 0.1);
   lastTime = now;
   const frameMs = frameDt * 1000;
@@ -2412,7 +2215,7 @@ function animate(now) {
       accumulator = advanceFixedTimestep(accumulator, frameDt * timeScale, stepSimulation, FIXED_DT);
     }
     lighting.update(frameDt);
-    swordAnim.update(frameDt, playerMesh.userData.shoulderR, playerMesh.userData.torsoPivot);
+    playerMesh.userData.actor.update(frameDt, playerMoving ? 'Run' : isMouseDown ? 'Aim' : 'Idle');
     recoilAnim.update(frameDt, playerMesh.userData.weaponMeshes, playerMesh.userData.weaponBasePos);
     effects.update(frameDt);
     simMs = performance.now() - t0;
@@ -2428,8 +2231,19 @@ function animate(now) {
     hurtVignette.style.opacity = String(Math.max(hurtFlashTimer * 2.1, lowHpPulse));
   } else {
     hurtVignette.style.opacity = '0';
-    cameraCtrl.updatePresentation(1, frameDt, window.innerHeight);
+    if (gameState === 'MENU') {
+      const travel = reducedMotion.matches ? 0 : Math.sin(now * Math.PI / 4000) * .125;
+      presentationCamera.position.set(4.4 + travel, 4.38, -12.0);
+      presentationCamera.lookAt(-2.5, 1.17, -19.1);
+      presentationCamera.updateMatrixWorld();
+      menuOperative.userData.actor.update(frameDt, 'Idle');
+    } else {
+      cameraCtrl.updatePresentation(1, frameDt, window.innerHeight);
+    }
   }
+  scene.background = gameState === 'MENU' ? menuBackground : arenaBackground;
+  menuSet.visible = gameState === 'MENU';
+  playerMesh.visible = gameState !== 'MENU';
 
   const r0 = performance.now();
   postFX.render();
@@ -2455,4 +2269,32 @@ function animate(now) {
 
 applySettings();
 renderBestRecordOnMenu();
-requestAnimationFrame(animate);
+loading.classList.add('hidden');
+animationFrame = requestAnimationFrame(animate);
+
+window.addEventListener('pagehide', (event) => {
+  if (event.persisted) return;
+  cancelAnimationFrame(animationFrame);
+  sfx.stopMusic();
+  const resources = new Set([environmentTarget, menuBackground]);
+  function collect(node) {
+    if (node.geometry) resources.add(node.geometry);
+    if (node.skeleton?.boneTexture) resources.add(node.skeleton.boneTexture);
+    if (node.userData.wetnessMap) resources.add(node.userData.wetnessMap);
+    if (node.isInstancedMesh) resources.add(node);
+    for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+      if (!material) continue;
+      resources.add(material);
+      for (const value of Object.values(material)) if (value?.isTexture) resources.add(value);
+    }
+  }
+  scene.traverse(collect);
+  for (const pool of zombiePools.values()) for (const actor of pool) actor.root.traverse(collect);
+  for (const pool of Object.values(pools)) for (const mesh of pool) collect(mesh);
+  effects.collectPooledResources(collect);
+  disposeModels(collect);
+  for (const resource of resources) resource?.dispose();
+  lighting.moonLight.shadow.dispose();
+  postFX.dispose();
+  renderer.dispose();
+});

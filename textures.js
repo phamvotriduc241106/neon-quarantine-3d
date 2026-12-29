@@ -64,11 +64,17 @@ export function createAsphaltTextures(seed = 241106) {
   const { canvas: diffCanvas, ctx: diff } = makeCanvas(size);
   const { canvas: roughCanvas, ctx: rough } = makeCanvas(size);
   const { canvas: heightCanvas, ctx: height } = makeCanvas(size);
+  const { canvas: wetCanvas, ctx: wet } = makeCanvas(size);
+  const { canvas: metalCanvas, ctx: metal } = makeCanvas(size);
+  metal.fillStyle = '#808080';
+  metal.fillRect(0, 0, size, size);
+  wet.fillStyle = '#000';
+  wet.fillRect(0, 0, size, size);
 
-  diff.fillStyle = '#242c3b';
+  diff.fillStyle = '#202a33';
   diff.fillRect(0, 0, size, size);
 
-  rough.fillStyle = '#f8f8f8'; // ~0.85 effective roughness with material.roughness = 0.85
+  rough.fillStyle = '#ffffff';
   rough.fillRect(0, 0, size, size);
 
   height.fillStyle = '#808080';
@@ -78,8 +84,8 @@ export function createAsphaltTextures(seed = 241106) {
   for (let i = 0; i < 42000; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const v = 26 + Math.floor(rng() * 34);
-    diff.fillStyle = `rgb(${v}, ${v + 5}, ${v + 12})`;
+    const v = 35 + Math.floor(rng() * 32);
+    diff.fillStyle = `rgb(${v}, ${v + 6}, ${v + 11})`;
     diff.fillRect(x, y, 2, 2);
 
     const rv = 210 + Math.floor(rng() * 45);
@@ -91,16 +97,16 @@ export function createAsphaltTextures(seed = 241106) {
     height.fillRect(x, y, 2, 2);
   }
 
-  // 9 organic overlapping wet asphalt patches (smooth ellipses, NO pointy star lobes)
-  for (let i = 0; i < 9; i++) {
-    const cx = rng() * size;
-    const cy = rng() * size;
+  // Sixteen seeded irregular patches, each built from overlapping lobes.
+  for (let i = 0; i < 16; i++) {
+    const cx = (i % 4 + .28 + rng() * .44) * size / 4;
+    const cy = (Math.floor(i / 4) + .28 + rng() * .44) * size / 4;
     const subCount = 3 + Math.floor(rng() * 3);
     for (let s = 0; s < subCount; s++) {
-      const ox = (rng() - 0.5) * 140;
-      const oy = (rng() - 0.5) * 110;
-      const rx = 70 + rng() * 125;
-      const ry = 55 + rng() * 105;
+      const ox = (rng() - 0.5) * 56;
+      const oy = (rng() - 0.5) * 49;
+      const rx = 34 + rng() * 67;
+      const ry = 25 + rng() * 57;
       const rot = rng() * Math.PI;
 
       const drawSoftEllipse = (ctx, colorInner, colorOuter) => {
@@ -127,9 +133,11 @@ export function createAsphaltTextures(seed = 241106) {
       };
 
       // Subtle wet darkening (keeps slate readable, not black holes)
-      drawSoftEllipse(diff, 'rgba(14, 20, 32, 0.30)', 'rgba(14, 20, 32, 0)');
+      drawSoftEllipse(diff, 'rgba(41, 54, 66, 0.12)', 'rgba(41, 54, 66, 0)');
       // Glossy low roughness puddle (~0.13 effective roughness with material.roughness=0.85)
-      drawSoftEllipse(rough, 'rgba(38, 38, 38, 0.90)', 'rgba(38, 38, 38, 0)');
+      drawSoftEllipse(rough, 'rgba(45, 45, 45, 1)', 'rgba(45, 45, 45, 0)');
+      drawSoftEllipse(wet, 'rgba(255,255,255,1)', 'rgba(255,255,255,0)');
+      drawSoftEllipse(metal, 'rgba(255,255,255,1)', 'rgba(255,255,255,0)');
       // Flat water surface in heightmap
       drawSoftEllipse(height, 'rgba(128, 128, 128, 0.85)', 'rgba(128, 128, 128, 0)');
     }
@@ -166,6 +174,39 @@ export function createAsphaltTextures(seed = 241106) {
     diff.fillRect(x, 22, 34, 48);
   }
 
+  // A painted staging rectangle and worn safety chevrons leave the central lanes open.
+  diff.strokeStyle = 'rgba(186, 193, 195, .46)';
+  diff.lineWidth = 5.5;
+  diff.strokeRect(376, 377, 272, 270);
+  diff.strokeStyle = 'rgba(171, 120, 52, .55)';
+  diff.strokeRect(247, 78, 530, 869);
+  diff.strokeStyle = 'rgba(190, 198, 202, .50)';
+  diff.lineWidth = 9;
+  for (const [px, py] of [[388,395],[601,395],[388,622],[601,622]]) {
+    for (let i = 0; i < 3; i++) {
+      diff.beginPath();
+      diff.moveTo(px + i * 11, py + 12);
+      diff.lineTo(px + i * 11 + 20, py);
+      diff.stroke();
+    }
+  }
+  for (const py of [28, 942]) {
+    diff.fillStyle = 'rgba(187, 124, 42, .53)';
+    for (let x = 439; x <= 585; x += 16) {
+      diff.beginPath();
+      diff.moveTo(x, py); diff.lineTo(x+8, py);
+      diff.lineTo(x-27, py+53); diff.lineTo(x-35, py+53);
+      diff.fill();
+    }
+  }
+  diff.save();
+  diff.globalCompositeOperation = 'multiply';
+  for (let i = 0; i < 21000; i++) {
+    diff.fillStyle = i % 3 === 0 ? 'rgba(35,40,46,.35)' : 'rgba(70,75,80,.18)';
+    diff.fillRect(rng()*size, rng()*size, 1+rng()*3, 1+rng()*2);
+  }
+  diff.restore();
+
   const normalCanvas = buildNormalMapFromHeight(heightCanvas, 1.15);
 
   const configure = (canvas, isColor) => {
@@ -173,7 +214,7 @@ export function createAsphaltTextures(seed = 241106) {
     if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(2, 2);
+    tex.repeat.set(1, 1);
     tex.anisotropy = 8;
     return tex;
   };
@@ -181,7 +222,9 @@ export function createAsphaltTextures(seed = 241106) {
   return {
     map: configure(diffCanvas, true),
     roughnessMap: configure(roughCanvas, false),
-    normalMap: configure(normalCanvas, false)
+    normalMap: configure(normalCanvas, false),
+    wetnessMap: configure(wetCanvas, false),
+    metalnessMap: configure(metalCanvas, false)
   };
 }
 
@@ -189,18 +232,18 @@ export function createProceduralEnvMap(renderer) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x0b1220);
+  envScene.background = new THREE.Color(0x526170);
 
   const domeLights = [
     { pos: [-10, 6, -10], color: 0x00dfff, size: 6 },
     { pos: [10, 6, -10], color: 0xff286c, size: 6 },
     { pos: [10, 6, 10], color: 0x00dfff, size: 6 },
     { pos: [-10, 6, 10], color: 0xffb52e, size: 5 },
-    { pos: [0, 14, 0], color: 0xa8ceff, size: 10 }
+    { pos: [0, 14, 7], color: 0xb6d6ff, size: 15 }
   ];
   const planeGeo = new THREE.PlaneGeometry(1, 1);
   for (const dl of domeLights) {
-    const mat = new THREE.MeshBasicMaterial({ color: dl.color, side: THREE.DoubleSide });
+    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(dl.color).multiplyScalar(1.65), side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(planeGeo, mat);
     mesh.position.set(...dl.pos);
     mesh.scale.set(dl.size, dl.size, 1);
@@ -209,220 +252,7 @@ export function createProceduralEnvMap(renderer) {
   }
   const rt = pmrem.fromScene(envScene, 0.04);
   pmrem.dispose();
+  for (const mesh of envScene.children) mesh.material.dispose();
   planeGeo.dispose();
-  return rt.texture;
-}
-
-export function createConcreteTexture() {
-  const size = 512;
-  const { canvas, ctx } = makeCanvas(size);
-
-  ctx.fillStyle = '#343c4b';
-  ctx.fillRect(0, 0, size, size);
-
-  for (let i = 0; i < 14000; i++) {
-    const x = Math.random() * size;
-    const y = Math.random() * size;
-    const v = 42 + Math.floor(Math.random() * 38);
-    ctx.fillStyle = `rgb(${v}, ${v + 4}, ${v + 9})`;
-    ctx.fillRect(x, y, 2, 2);
-  }
-
-  for (let i = 0; i < 24; i++) {
-    const x = Math.random() * size;
-    const w = 4 + Math.random() * 14;
-    const g = ctx.createLinearGradient(0, 0, 0, size);
-    g.addColorStop(0, 'rgba(10, 12, 16, 0.45)');
-    g.addColorStop(1, 'rgba(10, 12, 16, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(x, 0, w, size * 0.65);
-  }
-
-  ctx.fillStyle = '#d49a00';
-  ctx.fillRect(0, size - 56, size, 42);
-  ctx.fillStyle = '#14171c';
-  for (let x = -48; x < size + 48; x += 48) {
-    ctx.beginPath();
-    ctx.moveTo(x, size - 56);
-    ctx.lineTo(x + 24, size - 56);
-    ctx.lineTo(x + 6, size - 14);
-    ctx.lineTo(x - 18, size - 14);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = 8;
-  return tex;
-}
-
-export function createCrateTexture() {
-  const size = 512;
-  const { canvas, ctx } = makeCanvas(size);
-  const { canvas: heightCanvas, ctx: hctx } = makeCanvas(size);
-
-  ctx.fillStyle = '#283344';
-  ctx.fillRect(0, 0, size, size);
-  hctx.fillStyle = '#808080';
-  hctx.fillRect(0, 0, size, size);
-
-  for (let i = 0; i < 9000; i++) {
-    const x = Math.random() * size;
-    const y = Math.random() * size;
-    const v = 34 + Math.floor(Math.random() * 28);
-    ctx.fillStyle = `rgb(${v}, ${v + 8}, ${v + 16})`;
-    ctx.fillRect(x, y, 4, 1);
-  }
-
-  // Outer reinforced frame
-  ctx.strokeStyle = '#384b61';
-  ctx.lineWidth = 34;
-  ctx.strokeRect(17, 17, size - 34, size - 34);
-  hctx.strokeStyle = '#d8d8d8';
-  hctx.lineWidth = 34;
-  hctx.strokeRect(17, 17, size - 34, size - 34);
-
-  // Diagonal brace
-  ctx.beginPath();
-  ctx.moveTo(34, 34); ctx.lineTo(size - 34, size - 34);
-  ctx.moveTo(size - 34, 34); ctx.lineTo(34, size - 34);
-  ctx.lineWidth = 18; ctx.strokeStyle = '#28384a'; ctx.stroke();
-
-  // Hazard band along bottom
-  ctx.fillStyle = '#c88c00';
-  ctx.fillRect(36, size - 82, size - 72, 26);
-  ctx.fillStyle = '#14171c';
-  for (let x = 24; x < size - 24; x += 36) {
-    ctx.beginPath();
-    ctx.moveTo(x, size - 82); ctx.lineTo(x + 18, size - 82);
-    ctx.lineTo(x + 6, size - 56); ctx.lineTo(x - 12, size - 56);
-    ctx.closePath(); ctx.fill();
-  }
-
-  // Bolts & rivets
-  ctx.fillStyle = '#6c849f';
-  hctx.fillStyle = '#ffffff';
-  const rPos = [48, size / 2, size - 48];
-  rPos.forEach((rx) => rPos.forEach((ry) => {
-    if (rx === size / 2 && ry === size / 2) return;
-    ctx.beginPath(); ctx.arc(rx, ry, 7, 0, Math.PI * 2); ctx.fill();
-    hctx.beginPath(); hctx.arc(rx, ry, 7, 0, Math.PI * 2); hctx.fill();
-  }));
-
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
-
-  const normalMap = new THREE.CanvasTexture(buildNormalMapFromHeight(heightCanvas, 1.4));
-  normalMap.anisotropy = 8;
-
-  return { map, normalMap };
-}
-
-/**
- * Adds detailed non-collidable exterior trims (reinforced corners, panels, emissive LED)
- * onto each 2.2x2.2x2.2 crate without changing its collision boundaries.
- */
-export function decorateCrate(crateMesh) {
-  const metalMat = new THREE.MeshStandardMaterial({ color: 0x3b495c, metalness: 0.85, roughness: 0.28 });
-  const ledMat = new THREE.MeshBasicMaterial({ color: 0x00dfff });
-  const cornerGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
-  const s = 1.02;
-  for (const cx of [-s, s]) {
-    for (const cy of [-s, s]) {
-      for (const cz of [-s, s]) {
-        const c = new THREE.Mesh(cornerGeo, metalMat);
-        c.position.set(cx, cy, cz);
-        crateMesh.add(c);
-      }
-    }
-  }
-  // Emissive status bar on top & front faces
-  const barGeo = new THREE.BoxGeometry(0.5, 0.08, 0.04);
-  const frontLed = new THREE.Mesh(barGeo, ledMat);
-  frontLed.position.set(0, 0.25, 1.11);
-  const backLed = new THREE.Mesh(barGeo, ledMat);
-  backLed.position.set(0, 0.25, -1.11);
-  const topLed = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.04, 0.14), ledMat);
-  topLed.position.set(0, 1.11, 0);
-  crateMesh.add(frontLed, backLed, topLed);
-}
-
-/**
- * Adds non-collidable perimeter industrial props strictly outside combat paths:
- * - 8 electrical conduits
- * - 4 ventilation units
- * - 4 warning signs
- * - 8 industrial support columns
- * - 12 ground cables
- */
-export function addPerimeterProps(scene, arenaSize = 44) {
-  const half = arenaSize / 2;
-  const metalMat = new THREE.MeshStandardMaterial({ color: 0x222b38, metalness: 0.78, roughness: 0.42 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x151b24, metalness: 0.65, roughness: 0.55 });
-  const signMat = new THREE.MeshStandardMaterial({ color: 0xffb52e, emissive: 0x805000, emissiveIntensity: 0.7, roughness: 0.45 });
-  const cableMat = new THREE.MeshStandardMaterial({ color: 0x11151c, roughness: 0.7, metalness: 0.3 });
-
-  // 8 industrial support columns on outer perimeter walls
-  const colGeo = new THREE.BoxGeometry(0.85, 4.2, 0.85);
-  const colCoords = [
-    [-12, -half - 0.1], [12, -half - 0.1],
-    [-12, half + 0.1], [12, half + 0.1],
-    [-half - 0.1, -12], [-half - 0.1, 12],
-    [half + 0.1, -12], [half + 0.1, 12]
-  ];
-  for (const [x, z] of colCoords) {
-    const col = new THREE.Mesh(colGeo, metalMat);
-    col.position.set(x, 2.1, z);
-    col.receiveShadow = true;
-    scene.add(col);
-  }
-
-  // 8 electrical conduits running along interior wall faces
-  const conduitGeo = new THREE.CylinderGeometry(0.08, 0.08, 9, 6);
-  const conduits = [
-    [-6, 1.8, -half + 0.68, Math.PI / 2, 0], [6, 1.8, -half + 0.68, Math.PI / 2, 0],
-    [-6, 1.8, half - 0.68, Math.PI / 2, 0], [6, 1.8, half - 0.68, Math.PI / 2, 0],
-    [-half + 0.68, 1.8, -6, 0, Math.PI / 2], [-half + 0.68, 1.8, 6, 0, Math.PI / 2],
-    [half - 0.68, 1.8, -6, 0, Math.PI / 2], [half - 0.68, 1.8, 6, 0, Math.PI / 2]
-  ];
-  for (const [x, y, z, rz, rx] of conduits) {
-    const pipe = new THREE.Mesh(conduitGeo, darkMat);
-    pipe.position.set(x, y, z);
-    pipe.rotation.set(rx, 0, rz);
-    scene.add(pipe);
-  }
-
-  // 4 ventilation units mounted on outer wall edges
-  const ventGeo = new THREE.BoxGeometry(2.6, 1.2, 0.65);
-  [[-15, -half + 0.3], [15, -half + 0.3], [-15, half - 0.3], [15, half - 0.3]].forEach(([x, z]) => {
-    const vent = new THREE.Mesh(ventGeo, darkMat);
-    vent.position.set(x, 2.8, z);
-    scene.add(vent);
-  });
-
-  // 4 warning signs near cardinal walls
-  const signGeo = new THREE.BoxGeometry(1.4, 0.75, 0.08);
-  [[0, -half + 0.68, 0], [0, half - 0.68, 0], [-half + 0.68, 0, Math.PI / 2], [half - 0.68, 0, Math.PI / 2]].forEach(([x, z, ry]) => {
-    const sign = new THREE.Mesh(signGeo, signMat);
-    sign.position.set(x, 2.25, z);
-    sign.rotation.y = ry;
-    scene.add(sign);
-  });
-
-  // 12 ground cables hugging the arena borders
-  const cableGeo = new THREE.CylinderGeometry(0.055, 0.055, 4.5, 5);
-  for (let i = 0; i < 12; i++) {
-    const side = i % 4;
-    const t = -14 + Math.floor(i / 4) * 14;
-    const cable = new THREE.Mesh(cableGeo, cableMat);
-    if (side === 0) { cable.position.set(t, 0.04, -half + 1.0); cable.rotation.z = Math.PI / 2; }
-    else if (side === 1) { cable.position.set(t, 0.04, half - 1.0); cable.rotation.z = Math.PI / 2; }
-    else if (side === 2) { cable.position.set(-half + 1.0, 0.04, t); cable.rotation.x = Math.PI / 2; }
-    else { cable.position.set(half - 1.0, 0.04, t); cable.rotation.x = Math.PI / 2; }
-    scene.add(cable);
-  }
+  return rt;
 }

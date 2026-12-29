@@ -78,8 +78,7 @@ export class PostProcessingPipeline {
     // SSAO Pass (High preset only)
     this.ssaoPass = null;
     try {
-      this.ssaoPass = new SSAOPass(scene, camera, width, height);
-      this.ssaoPass.kernelSize = 16;
+      this.ssaoPass = new SSAOPass(scene, camera, width, height, 16);
       this.ssaoPass.kernelRadius = 8;
       this.ssaoPass.minDistance = 0.005;
       this.ssaoPass.maxDistance = 0.1;
@@ -92,7 +91,7 @@ export class PostProcessingPipeline {
     // HDR Bloom at 50% render resolution (restrained threshold so only emissives/FX bloom)
     const halfW = Math.max(1, Math.floor(width * 0.5));
     const halfH = Math.max(1, Math.floor(height * 0.5));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(halfW, halfH), 0.52, 0.36, 1.05);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(halfW, halfH), 0.65, 0.35, 1.10);
     this.bloomPass.enabled = true;
     this.composer.addPass(this.bloomPass);
 
@@ -114,19 +113,15 @@ export class PostProcessingPipeline {
 
     if (this.ssaoPass) this.ssaoPass.enabled = this.aoEnabled;
     this.bloomPass.enabled = this.bloomEnabled;
-    this.bloomPass.strength = reducedFlash ? 0.28 : 0.52;
+    this.bloomPass.strength = reducedFlash ? 0.28 : 0.65;
     this.gradingPass.enabled = this.gradingEnabled;
   }
 
   resize(width, height, pixelRatio) {
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(width, height);
-    const halfW = Math.max(1, Math.floor(width * 0.5));
-    const halfH = Math.max(1, Math.floor(height * 0.5));
-    this.bloomPass.resolution.set(halfW, halfH);
-    if (this.ssaoPass) {
-      this.ssaoPass.setSize(width, height);
-    }
+    // UnrealBloomPass internally halves the composer size for its first mip.
+    this.bloomPass.resolution.set(width * pixelRatio * .5, height * pixelRatio * .5);
   }
 
   getRenderInfo() {
@@ -148,6 +143,8 @@ export class PostProcessingPipeline {
   dispose() {
     this.bloomPass.dispose();
     if (this.ssaoPass && this.ssaoPass.dispose) this.ssaoPass.dispose();
+    this.gradingPass.dispose();
+    this.outputPass.dispose();
     this.composer.dispose();
   }
 }

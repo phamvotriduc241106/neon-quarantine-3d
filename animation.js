@@ -175,6 +175,7 @@ export function resetZombieVisualState(z) {
   if (z.hipL) z.hipL.rotation.set(0, 0, 0);
   if (z.hipR) z.hipR.rotation.set(0, 0, 0);
   if (z.accent) z.accent.scale.setScalar(1);
+  z.model?.reset();
   if (z.flashMats) {
     for (const fm of z.flashMats) {
       fm.mat.emissive.setHex(fm.baseEmissive);
@@ -205,7 +206,7 @@ export function updateEnemyAnimation(z, dt, speedFactor, isMoving, isAttacking) 
       for (const fm of z.flashMats) {
         if (z.flashTimer > 0) {
           fm.mat.emissive.setHex(z.flashColor);
-          fm.mat.emissiveIntensity = 1.85;
+          fm.mat.emissiveIntensity = z.flashStrength ?? 1.85;
         } else {
           fm.mat.emissive.setHex(fm.baseEmissive);
           fm.mat.emissiveIntensity = fm.baseEmissiveIntensity;
@@ -218,6 +219,7 @@ export function updateEnemyAnimation(z, dt, speedFactor, isMoving, isAttacking) 
   if (z.dying) {
     z.animState = 'death';
     z.deathTimer -= dt;
+    z.model?.updateHitPose(dt, 'Death', 0, 1, 0, 0);
     const progress = 1 - Math.max(0, z.deathTimer / z.deathDuration);
     const ease = easeOutCubic(progress);
 
@@ -246,7 +248,7 @@ export function updateEnemyAnimation(z, dt, speedFactor, isMoving, isAttacking) 
     } else if (z.type === 'boss') {
       if (progress < 0.2) {
         // 0-300ms: critical core failure
-        if (z.accent) z.accent.scale.setScalar(1 + Math.sin(progress * 90) * 0.45 + 0.3);
+        z.model?.pulse(1.3 + Math.sin(progress * 90) * .45);
       } else if (progress < 0.47) {
         // 300-700ms: staged sparks & jitter
         z.mesh.rotation.z = Math.sin(progress * 110) * 0.14;
@@ -300,15 +302,13 @@ export function updateEnemyAnimation(z, dt, speedFactor, isMoving, isAttacking) 
     z.animState = 'idle';
   }
 
-  if (isMoving) {
-    z.phase += dt * z.speed * speedFactor * 2.4;
-    const swing = Math.sin(z.phase) * 0.7;
-    z.hipL.rotation.x = swing;
-    z.hipR.rotation.x = -swing;
-  } else {
-    z.hipL.rotation.x = 0;
-    z.hipR.rotation.x = 0;
-  }
+  const take = {
+    anticipation: 'Anticipate', attacking: 'Attack', stagger: 'Stagger',
+    running: 'Run', walking: 'Walk', idle: 'Idle'
+  }[z.animState];
+  const impact = z.hitReactTimer / .14;
+  z.model?.updateHitPose(dt, take, z.phase, isMoving ? Math.max(.45, speedFactor) : 1,
+    z.slamWindup > 0 ? -.25 : -z.hitTiltX * impact, -z.hitTiltZ * impact);
 
   return false;
 }

@@ -3,14 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" href="data:," />
+  <link rel="icon" type="image/svg+xml" href="assets/gate.svg" />
   <title>NEON QUARANTINE // 3D Top-Down Zombie Shooter</title>
+  <link rel="stylesheet" href="design-tokens.css" />
+  <link rel="stylesheet" href="components.css" />
   <link rel="stylesheet" href="style.css" />
   <script type="importmap">
     {
       "imports": {
-        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
       }
     }
   </script>
@@ -35,28 +37,22 @@
 
   <!-- HUD -->
   <div id="hud" class="hidden">
-    <div class="hud-top-left">
-      <div class="panel">
-        <div class="label">VITALS</div>
-        <div class="bar-track">
-          <div id="hp-bar" class="bar-fill hp"></div>
-        </div>
+    <div class="hud-top-left panel">
+      <div class="label">VITALS</div>
+      <div class="health-line">
+        <div class="bar-track"><div id="hp-bar" class="bar-fill hp"></div></div>
         <div id="hp-text" class="value-small">100 / 100</div>
       </div>
-      <div class="panel">
-        <div class="label-row">
-          <span class="label">DASH [SPACE]</span>
-          <span id="dash-pips" class="dash-pips"></span>
-        </div>
-        <div class="bar-track small">
-          <div id="dash-bar" class="bar-fill dash"></div>
-        </div>
+      <div class="label-row dash-line">
+        <span class="label">DASH</span>
+        <span id="dash-pips" class="dash-pips"></span>
       </div>
+      <div class="bar-track small"><div id="dash-bar" class="bar-fill dash"></div></div>
     </div>
 
     <div class="hud-top-center">
       <div class="wave-badge">
-        <span class="wave-label">SECTOR WAVE</span>
+        <span class="wave-label">WAVE</span>
         <span id="wave-num" class="wave-num">01</span>
         <span id="enemies-remaining" class="enemies-remaining">8 LEFT</span>
         <span id="hardcore-badge" class="hardcore-badge hidden">1.5× HC</span>
@@ -89,10 +85,10 @@
 
     <div class="hud-bottom-left">
       <div class="weapon-bar">
-        <div class="weapon-slot active" data-weapon="0"><kbd>1</kbd> SWORD</div>
-        <div class="weapon-slot" data-weapon="1"><kbd>2</kbd> SMG</div>
-        <div class="weapon-slot" data-weapon="2"><kbd>3</kbd> SNIPER</div>
-        <div class="weapon-slot" data-weapon="3"><kbd>4</kbd> SHOTGUN</div>
+        <button type="button" class="weapon-slot active" data-weapon="0" aria-label="1 Cyber Sword" aria-pressed="true"><kbd>1</kbd><span>Sword</span></button>
+        <button type="button" class="weapon-slot" data-weapon="1" aria-label="2 Pulse SMG" aria-pressed="false"><kbd>2</kbd><span>SMG</span></button>
+        <button type="button" class="weapon-slot" data-weapon="2" aria-label="3 Rail Sniper" aria-pressed="false"><kbd>3</kbd><span>SNIPER</span></button>
+        <button type="button" class="weapon-slot" data-weapon="3" aria-label="4 Riot Shotgun" aria-pressed="false"><kbd>4</kbd><span>SHOTGUN</span></button>
       </div>
     </div>
 
@@ -102,7 +98,7 @@
           <span id="enhanced-ammo-badge" class="enhanced-badge hidden">+15% MAG</span>
           <span id="weapon-name" class="label">CYBER SWORD [1-4]</span>
         </div>
-        <div id="ammo-text" class="value-large">∞</div>
+        <div class="weapon-reading"><span id="current-weapon-icon"></span><div id="ammo-text" class="value-large"></div></div>
         <div id="reload-bar-wrap" class="reload-bar-wrap hidden">
           <div class="reload-sweet-spot"></div>
           <div id="reload-bar-fill" class="reload-bar-fill"></div>
@@ -122,89 +118,113 @@
   </div>
 
   <!-- Wave Buff Modal -->
-  <div id="buff-modal" class="overlay hidden">
+  <div id="buff-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="buff-heading">
+    <div class="mark-compact upgrade-brand"><img src="assets/gate.svg" alt="" /><img class="compact-wordmark" src="assets/wordmark-small.svg" alt="Neon Quarantine" /></div>
+    <div class="angular upgrade-stats"><span>WAVE <strong id="upgrade-wave"></strong></span><span>KILLS <strong id="upgrade-kills"></strong></span><span>SCORE <strong id="upgrade-score"></strong></span></div>
     <div class="buff-container">
-      <div class="tag">WAVE CLEARED // SELECT UPGRADE</div>
-      <h2>CHOOSE A COMBAT BUFF</h2>
-      <p class="buff-hint">Click a card or press <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> — <kbd>ESC</kbd> to pause</p>
+      <h2 id="buff-heading">WAVE CLEARED</h2>
+      <p class="buff-hint">SELECT ONE UPGRADE</p>
       <div id="buff-cards" class="buff-cards"></div>
     </div>
   </div>
 
-  <!-- Pause / Settings Modal -->
-  <div id="pause-modal" class="overlay hidden">
-    <div class="card pause-card">
-      <div class="tag">SIMULATION PAUSED // F3 PERF</div>
-      <h2>SECTOR PAUSED</h2>
-      <p class="pause-hint">Press <kbd>ESC</kbd> or <kbd>P</kbd> to resume</p>
-
-      <div class="settings-section">
-        <div class="settings-label">GRAPHICS PRESET</div>
-        <div class="preset-group">
-          <button class="preset-btn" data-preset="low">LOW</button>
-          <button class="preset-btn active" data-preset="medium">MEDIUM</button>
-          <button class="preset-btn" data-preset="high">HIGH</button>
-        </div>
-        <div class="toggles-grid">
-          <label><input type="checkbox" id="opt-shake" checked /> Shake</label>
-          <label><input type="checkbox" id="opt-hitstop" checked /> Hit-Stop</label>
-          <label><input type="checkbox" id="opt-dmgnums" checked /> Damage #</label>
-          <label><input type="checkbox" id="opt-bloom" checked /> Bloom</label>
-          <label><input type="checkbox" id="opt-reduced-flash" /> Reduced Flash</label>
-        </div>
-      </div>
-
-      <div class="audio-controls">
-        <label for="music-slider">MUSIC VOLUME</label>
-        <div class="audio-row">
-          <input type="range" id="music-slider" min="0" max="1" step="0.05" value="0.4" />
-          <button id="pause-mute-btn" class="btn-chip">MUTE</button>
-        </div>
-        <label for="volume-slider" style="margin-top:8px">SFX VOLUME</label>
-        <div class="audio-row">
-          <input type="range" id="volume-slider" min="0" max="1" step="0.05" value="0.8" />
-        </div>
-      </div>
-
+  <div id="pause-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
+    <div class="angular card pause-card">
+      <div class="mark-compact"><img src="assets/gate.svg" alt="" /><img class="compact-wordmark" src="assets/wordmark-small.svg" alt="Neon Quarantine" /></div>
+      <h2 id="pause-heading">SECTOR PAUSED</h2>
       <div class="pause-actions">
         <button id="resume-btn" class="btn-primary">RESUME</button>
-        <button id="restart-btn" class="btn-secondary">RESTART RUN</button>
-        <button id="quit-btn" class="btn-secondary">QUIT TO MENU</button>
+        <button id="pause-settings-btn" class="btn-secondary">SETTINGS</button>
+        <button id="restart-btn" class="btn-secondary">RESTART</button>
+        <button id="quit-btn" class="btn-secondary">MAIN MENU</button>
       </div>
     </div>
   </div>
 
-  <!-- Start / Game Over Overlay -->
-  <div id="overlay" class="overlay">
-    <div class="card">
-      <div class="tag">QUARANTINE ZONE // SECTOR 7</div>
-      <h1 id="overlay-title">NEON<br/>QUARANTINE</h1>
-      <p id="overlay-desc">
-        Survive the bio-mechanical outbreak. Hold the perimeter under neon rain.
-      </p>
-      <div id="best-record" class="best-record hidden"></div>
-      <div id="new-record-badge" class="new-record-badge hidden">★ NEW PERSONAL BEST</div>
-      <div id="final-stats" class="final-stats hidden">
-        <div><span>SCORE</span><strong id="final-score">0</strong></div>
-        <div><span>WAVE</span><strong id="final-wave">1</strong></div>
-        <div><span>KILLS</span><strong id="final-kills">0</strong></div>
-        <div><span>TIME</span><strong id="final-time">0:00</strong></div>
-        <div><span>ACCURACY</span><strong id="final-acc">0%</strong></div>
-        <div><span>DAMAGE</span><strong id="final-dmg">0</strong></div>
+  <div id="settings-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settings-heading">
+    <div class="angular card settings-card">
+      <h2 id="settings-heading">SETTINGS</h2>
+      <div class="settings-grid">
+        <fieldset>
+          <legend>Graphics</legend>
+          <div class="preset-group" aria-label="Graphics quality">
+            <button class="preset-btn" data-preset="low" aria-pressed="false">LOW</button>
+            <button class="preset-btn active" data-preset="medium" aria-pressed="true">MEDIUM</button>
+            <button class="preset-btn" data-preset="high" aria-pressed="false">HIGH</button>
+          </div>
+          <label><input type="checkbox" id="opt-bloom" checked /> Bloom</label>
+        </fieldset>
+        <fieldset>
+          <legend>Audio</legend>
+          <label for="music-slider">Music volume</label>
+          <div class="audio-row"><input type="range" id="music-slider" min="0" max="1" step=".05" value=".4" /><output for="music-slider">40%</output></div>
+          <label for="volume-slider">Effects volume</label>
+          <div class="audio-row"><input type="range" id="volume-slider" min="0" max="1" step=".05" value=".8" /><output for="volume-slider">80%</output></div>
+          <button id="pause-mute-btn" class="btn-chip">MUTE</button>
+        </fieldset>
+        <fieldset>
+          <legend>Controls</legend>
+          <dl class="settings-controls">
+            <div><dt>Move</dt><dd><kbd>WASD</kbd> / <kbd>↑ ↓ ← →</kbd></dd></div>
+            <div><dt>Aim / Fire</dt><dd>Mouse / Click</dd></div>
+            <div><dt>Dash</dt><dd><kbd>Space</kbd></dd></div>
+            <div><dt>Reload / Active</dt><dd><kbd>R</kbd></dd></div>
+            <div><dt>Weapons</dt><dd><kbd>1–4</kbd></dd></div>
+            <div><dt>Pause</dt><dd><kbd>Esc</kbd> / <kbd>P</kbd></dd></div>
+          </dl>
+        </fieldset>
+        <fieldset class="toggles-grid">
+          <legend>Accessibility</legend>
+          <label><input type="checkbox" id="opt-shake" checked /> Camera shake</label>
+          <label><input type="checkbox" id="opt-hitstop" checked /> Hit-stop</label>
+          <label><input type="checkbox" id="opt-dmgnums" checked /> Damage numbers</label>
+          <label><input type="checkbox" id="opt-reduced-flash" /> Reduced flashing</label>
+        </fieldset>
       </div>
-      <div class="controls-grid">
-        <div><kbd>W A S D</kbd> Move</div>
-        <div><kbd>MOUSE</kbd> Aim &amp; Shoot</div>
-        <div><kbd>SPACE</kbd> Dash</div>
-        <div><kbd>R</kbd> Reload / Active</div>
-      </div>
-      <label class="mode-toggle" for="hardcore-toggle">
-        <input type="checkbox" id="hardcore-toggle" />
-        <span class="mode-box"></span>
-        <span class="mode-label">HARDCORE MODE <small>(19-enemy wave 1 • 1.5× score multiplier)</small></span>
-      </label>
-      <button id="start-btn" class="btn-primary">DEPLOY TO SECTOR</button>
+      <button id="close-settings-btn" class="btn-primary">BACK</button>
     </div>
+  </div>
+
+  <div id="overlay" class="overlay title-screen">
+    <div class="title-content">
+      <h1 id="overlay-title" class="wordmark" aria-label="Neon Quarantine"><img src="assets/wordmark.svg" alt="Neon Quarantine" /></h1>
+      <p id="overlay-desc">CONTAINMENT PROTOCOL</p>
+      <div class="menu-actions">
+        <button id="start-btn" class="btn-primary">START RUN</button>
+        <label class="angular mode-toggle" for="hardcore-toggle">
+          <input type="checkbox" id="hardcore-toggle" aria-describedby="hardcore-details" />
+          <span>HARDCORE</span><span id="hardcore-details" class="sr-only">19 enemies in wave one. 1.5× score multiplier.</span>
+        </label>
+        <button id="settings-btn" class="btn-secondary">SETTINGS</button>
+      </div>
+      <div class="best-record"><span>PERSONAL BEST</span><strong id="best-record">000000</strong></div>
+    </div>
+  </div>
+
+  <div id="game-over" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="game-over-heading">
+    <div class="angular card result-card">
+      <div class="mark-compact"><img src="assets/gate.svg" alt="" /><img class="compact-wordmark" src="assets/wordmark-small.svg" alt="Neon Quarantine" /></div>
+      <h2 id="game-over-heading">CONTAINMENT FAILED</h2>
+      <div id="new-record-badge" class="new-record-badge hidden">NEW PERSONAL BEST</div>
+      <div id="final-stats" class="final-stats">
+        <div><span>Score</span><strong id="final-score">0</strong></div>
+        <div><span>Highest wave</span><strong id="final-wave">1</strong></div>
+        <div><span>Eliminated</span><strong id="final-kills">0</strong></div>
+        <div><span>Survival time</span><strong id="final-time">0:00</strong></div>
+        <div><span>Accuracy</span><strong id="final-acc">0%</strong></div>
+        <div><span>Damage dealt</span><strong id="final-dmg">0</strong></div>
+      </div>
+      <div class="best-record"><span>PERSONAL BEST</span><strong id="result-best">000000</strong></div>
+      <div class="pause-actions">
+        <button id="retry-btn" class="btn-primary">RETRY</button>
+        <button id="result-menu-btn" class="btn-secondary">MAIN MENU</button>
+      </div>
+    </div>
+  </div>
+  <div id="loading-screen" class="overlay" role="status">
+    <div class="mark-compact"><img src="assets/gate.svg" alt="" /><img class="compact-wordmark" src="assets/wordmark-small.svg" alt="Neon Quarantine" /></div>
+    <p>Loading sector assets</p>
+    <button class="btn-secondary hidden">RETRY</button>
   </div>
 
   <script type="module" src="game.js"></script>

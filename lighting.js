@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { instanceModel } from './models.js';
+import { COLORS } from './palette.js';
 
 export const LIGHTING_PRESETS = Object.freeze({
   normal: { moonColor: 0xa8ceff, moonIntensity: 2.1, fogDensity: 0.02 },
@@ -10,14 +12,14 @@ export const LIGHTING_PRESETS = Object.freeze({
 });
 
 export const FIXTURE_SPECS = Object.freeze([
-  { x: -18, z: -18, color: 0x00dfff, intensity: 36, distance: 24, isMidpoint: false },
-  { x: 18, z: -18, color: 0xff286c, intensity: 36, distance: 24, isMidpoint: false },
-  { x: 18, z: 18, color: 0x00dfff, intensity: 36, distance: 24, isMidpoint: false },
-  { x: -18, z: 18, color: 0xffb52e, intensity: 32, distance: 24, isMidpoint: false },
-  { x: 0, z: -20, color: 0x297dff, intensity: 24, distance: 18, isMidpoint: true },
-  { x: 0, z: 20, color: 0x297dff, intensity: 24, distance: 18, isMidpoint: true },
-  { x: -20, z: 0, color: 0xff286c, intensity: 24, distance: 18, isMidpoint: true },
-  { x: 20, z: 0, color: 0x00dfff, intensity: 24, distance: 18, isMidpoint: true }
+  { x: -10, z: -20.7, color: COLORS.cyan, intensity: 24, yaw: 0 },
+  { x: 11, z: -20.7, color: COLORS.hazard, intensity: 24, yaw: 0 },
+  { x: 11, z: 20.7, color: COLORS.cyan, intensity: 24, yaw: Math.PI },
+  { x: -10, z: 20.7, color: COLORS.amber, intensity: 16, yaw: Math.PI },
+  { x: -20.8, z: -9, color: COLORS.cyan, intensity: 24, yaw: Math.PI / 2, isMidpoint: true },
+  { x: -20.8, z: 9, color: COLORS.hazard, intensity: 24, yaw: Math.PI / 2, isMidpoint: true },
+  { x: 20.8, z: -9, color: COLORS.amber, intensity: 16, yaw: -Math.PI / 2, isMidpoint: true },
+  { x: 20.8, z: 9, color: COLORS.cyan, intensity: 24, yaw: -Math.PI / 2, isMidpoint: true }
 ]);
 
 const FIXTURE_HEIGHT = 3.4;
@@ -37,16 +39,29 @@ function createGroundGlowTexture(hexColor) {
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
-  const c = new THREE.Color(hexColor);
+  const c = new THREE.Color(hexColor).convertLinearToSRGB();
   const r = Math.round(c.r * 255);
   const g = Math.round(c.g * 255);
   const b = Math.round(c.b * 255);
-  const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, `rgba(${r},${g},${b},0.42)`);
-  grad.addColorStop(0.5, `rgba(${r},${g},${b},0.14)`);
-  grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
+  const pixels = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x + .5) / size - .5;
+      const v = (y + .5) / size - .5;
+      const soft = Math.max(0, 1 - 2.1 * Math.hypot(u, v));
+      const offset = Math.sin(v * 17) * .031 + Math.cos(v * 59) * .019;
+      const profile = Math.exp(-Math.pow((u + offset) * 12, 2) - Math.pow(v * 3.3, 2));
+      const grain = ((x * 11777 ^ y * 19681) * 7901 >>> 24) / 255;
+      const ripples = Math.pow(.50 + .50 * Math.sin(y * .78 + x * .38 + Math.sin(y * .45)), 3);
+      const sparkle = Math.max(0, (grain - .30) * (1.1 + 1.7 * ripples));
+      const index = (y * size + x) * 4;
+      pixels.data[index] = r;
+      pixels.data[index+1] = g;
+      pixels.data[index+2] = b;
+      pixels.data[index+3] = 255 * Math.min(1, soft * soft * .30 + profile * soft * sparkle * .79);
+    }
+  }
+  ctx.putImageData(pixels, 0, 0);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -58,7 +73,7 @@ export class LightingSystem {
     this.fog = fog;
 
     // Global lighting
-    this.hemiLight = new THREE.HemisphereLight(0x7ca0cc, 0x1a2333, 0.65);
+    this.hemiLight = new THREE.HemisphereLight(0x6486b0, 0x101521, 0.45);
     scene.add(this.hemiLight);
 
     this.moonLight = new THREE.DirectionalLight(0xa8ceff, 2.1);
@@ -76,77 +91,34 @@ export class LightingSystem {
     this.moonLight.shadow.normalBias = 0.02;
     scene.add(this.moonLight);
 
-    // 8 Industrial neon fixtures
+    // Baked pools pair with the Blender fixtures and keep the standard light count bounded.
     this.fixtures = [];
-    const housingMat = new THREE.MeshStandardMaterial({ color: 0x1a222d, metalness: 0.85, roughness: 0.32 });
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b4858, metalness: 0.9, roughness: 0.25 });
-    const baseGeo = new THREE.CylinderGeometry(0.32, 0.42, 0.55, 8);
-    const poleGeo = new THREE.CylinderGeometry(0.14, 0.18, FIXTURE_HEIGHT, 8);
-    const capGeo = new THREE.BoxGeometry(0.75, 0.18, 0.75);
-    const tubeGeo = new THREE.CylinderGeometry(0.11, 0.11, 1.4, 10);
-    const ribGeo = new THREE.TorusGeometry(0.24, 0.03, 6, 10);
-    const poolGeo = new THREE.PlaneGeometry(13, 13);
-    const beaconGeo = new THREE.BoxGeometry(0.56, 0.14, 0.56);
-
+    const poolGeo = new THREE.PlaneGeometry(7.2, 10.4);
     for (const spec of FIXTURE_SPECS) {
       const group = new THREE.Group();
       group.position.set(spec.x, 0, spec.z);
-
-      const base = new THREE.Mesh(baseGeo, housingMat);
-      base.position.y = 0.275;
-      base.castShadow = true;
-      base.receiveShadow = true;
-
-      const pole = new THREE.Mesh(poleGeo, housingMat);
-      pole.position.y = FIXTURE_HEIGHT / 2;
-      pole.castShadow = true;
-
-      const cap = new THREE.Mesh(capGeo, frameMat);
-      cap.position.y = FIXTURE_HEIGHT + 0.09;
-
-      const tubeMat = new THREE.MeshStandardMaterial({
-        color: spec.color,
-        emissive: spec.color,
-        emissiveIntensity: 2.5,
-        roughness: 0.15,
-        metalness: 0.1
-      });
-      const tube = new THREE.Mesh(tubeGeo, tubeMat);
-      tube.position.y = FIXTURE_HEIGHT - 0.7;
-
-      const topBeacon = new THREE.Mesh(beaconGeo, tubeMat);
-      topBeacon.position.y = FIXTURE_HEIGHT + 0.22;
-
-      const rib1 = new THREE.Mesh(ribGeo, frameMat);
-      rib1.rotation.x = Math.PI / 2;
-      rib1.position.y = FIXTURE_HEIGHT - 0.2;
-      const rib2 = new THREE.Mesh(ribGeo, frameMat);
-      rib2.rotation.x = Math.PI / 2;
-      rib2.position.y = FIXTURE_HEIGHT - 1.2;
-
-      group.add(base, pole, cap, tube, topBeacon, rib1, rib2);
-
-      // Baked ground light gradient pool
-      const poolTex = createGroundGlowTexture(spec.color);
+      group.rotation.y = spec.yaw;
+      instanceModel('lamp', [[0, 0, 0]], group, false);
+      for (const child of group.children) {
+        if (child.material.emissiveIntensity > 1) {
+          child.material = child.material.clone();
+          child.material.color.setHex(spec.color);
+          child.material.emissive.setHex(spec.color);
+        }
+      }
       const poolMat = new THREE.MeshBasicMaterial({
-        map: poolTex,
-        transparent: true,
-        opacity: 0.6,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending
+        map: createGroundGlowTexture(spec.color), transparent: true, opacity: .42,
+        depthWrite: false, blending: THREE.AdditiveBlending
       });
       const poolMesh = new THREE.Mesh(poolGeo, poolMat);
       poolMesh.rotation.x = -Math.PI / 2;
-      poolMesh.position.y = 0.025;
+      poolMesh.position.set(.7, .019, 1.05);
       group.add(poolMesh);
-
-      const pointLight = new THREE.PointLight(spec.color, spec.intensity, spec.distance, 2);
-      pointLight.position.set(0, FIXTURE_HEIGHT - 0.35, 0);
-      pointLight.castShadow = false;
+      const pointLight = new THREE.PointLight(spec.color, spec.intensity, 22, 2);
+      pointLight.position.set(.7, FIXTURE_HEIGHT, .23);
       group.add(pointLight);
-
       scene.add(group);
-      this.fixtures.push({ spec, group, pointLight, poolMesh, tubeMat });
+      this.fixtures.push({ spec, pointLight, poolMesh });
     }
 
     // Lighting transition state (1.5s exact smooth lerp)
@@ -188,10 +160,10 @@ export class LightingSystem {
     for (const f of this.fixtures) {
       if (f.spec.isMidpoint) {
         f.pointLight.visible = useAllLights;
-        f.poolMesh.material.opacity = useAllLights ? 0.45 : 0.72;
+        f.poolMesh.material.opacity = useAllLights ? .35 : .57;
       } else {
         f.pointLight.visible = true;
-        f.poolMesh.material.opacity = 0.52;
+        f.poolMesh.material.opacity = .43;
       }
     }
     const targetRes = presetCfg.shadowResolution || 2048;
@@ -242,7 +214,7 @@ export class LightingSystem {
     for (const f of this.fixtures) {
       if (f.poolMesh.material.map) f.poolMesh.material.map.dispose();
       f.poolMesh.material.dispose();
-      f.tubeMat.dispose();
+      f.poolMesh.material.dispose();
     }
   }
 }
