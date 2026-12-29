@@ -16,6 +16,12 @@
 <body>
   <div id="game-container"></div>
 
+  <!-- Screen-space Feedback -->
+  <div id="hurt-vignette"></div>
+  <div id="world-hud"></div>
+  <div id="offscreen-indicators"></div>
+  <div id="hitmarker" class="hitmarker"></div>
+
   <!-- HUD -->
   <div id="hud" class="hidden">
     <div class="hud-top-left">
@@ -27,7 +33,10 @@
         <div id="hp-text" class="value-small">100 / 100</div>
       </div>
       <div class="panel">
-        <div class="label">DASH [SPACE]</div>
+        <div class="label-row">
+          <span class="label">DASH [SPACE]</span>
+          <span id="dash-pips" class="dash-pips"></span>
+        </div>
         <div class="bar-track small">
           <div id="dash-bar" class="bar-fill dash"></div>
         </div>
@@ -38,15 +47,30 @@
       <div class="wave-badge">
         <span class="wave-label">SECTOR WAVE</span>
         <span id="wave-num" class="wave-num">01</span>
+        <span id="enemies-remaining" class="enemies-remaining">8 LEFT</span>
+        <span id="hardcore-badge" class="hardcore-badge hidden">1.5× HC</span>
       </div>
+      <div id="wave-modifier" class="wave-modifier hidden"></div>
       <div id="wave-banner" class="wave-banner hidden">WAVE 01 INCOMING</div>
+      <div id="boss-bar-wrap" class="boss-bar-wrap hidden">
+        <div class="boss-label" id="boss-name">APEX WARDEN</div>
+        <div class="bar-track boss">
+          <div id="boss-hp-bar" class="bar-fill boss"></div>
+        </div>
+      </div>
     </div>
 
     <div class="hud-top-right">
       <div class="panel right">
-        <div class="label">SCORE</div>
+        <div class="label-row right">
+          <button id="mute-btn" class="icon-btn" title="Toggle Audio">SFX</button>
+          <span class="label">SCORE</span>
+        </div>
         <div id="score-text" class="value-large">000000</div>
-        <div id="kills-text" class="value-small">0 KILLS</div>
+        <div class="score-meta">
+          <span id="combo-text" class="combo-text hidden">1.0×</span>
+          <span id="kills-text" class="value-small">0 KILLS</span>
+        </div>
       </div>
     </div>
 
@@ -63,7 +87,11 @@
       <div class="panel right">
         <div id="weapon-name" class="label">CYBER SWORD [1-4]</div>
         <div id="ammo-text" class="value-large">∞</div>
-        <div id="reload-hint" class="reload-hint hidden">RELOADING...</div>
+        <div id="reload-bar-wrap" class="reload-bar-wrap hidden">
+          <div class="reload-sweet-spot"></div>
+          <div id="reload-bar-fill" class="reload-bar-fill"></div>
+        </div>
+        <div id="reload-hint" class="reload-hint hidden">RELOADING [R IN GOLD]</div>
       </div>
     </div>
 
@@ -73,6 +101,7 @@
       <div class="tutorial-prompt" data-prompt="shoot"><kbd>CLICK</kbd> Shoot</div>
       <div class="tutorial-prompt" data-prompt="reload"><kbd>R</kbd> Reload</div>
       <div class="tutorial-prompt" data-prompt="dash"><kbd>SPACE</kbd> Dash</div>
+      <div class="tutorial-prompt" data-prompt="switch"><kbd>1-4</kbd> Swap</div>
     </div>
   </div>
 
@@ -81,6 +110,7 @@
     <div class="buff-container">
       <div class="tag">WAVE CLEARED // SELECT UPGRADE</div>
       <h2>CHOOSE A COMBAT BUFF</h2>
+      <p class="buff-hint">Click a card or press <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> — <kbd>ESC</kbd> to pause</p>
       <div id="buff-cards" class="buff-cards"></div>
     </div>
   </div>
@@ -91,6 +121,13 @@
       <div class="tag">SIMULATION PAUSED</div>
       <h2>SECTOR PAUSED</h2>
       <p class="pause-hint">Press <kbd>ESC</kbd> or <kbd>P</kbd> to resume</p>
+      <div class="audio-controls">
+        <label for="volume-slider">AUDIO VOLUME</label>
+        <div class="audio-row">
+          <input type="range" id="volume-slider" min="0" max="1" step="0.05" value="0.7" />
+          <button id="pause-mute-btn" class="btn-chip">MUTE</button>
+        </div>
+      </div>
       <div class="pause-actions">
         <button id="resume-btn" class="btn-primary">RESUME</button>
         <button id="restart-btn" class="btn-secondary">RESTART RUN</button>
@@ -107,21 +144,26 @@
       <p id="overlay-desc">
         Survive the bio-mechanical outbreak. Hold the perimeter under neon rain.
       </p>
+      <div id="best-record" class="best-record hidden"></div>
+      <div id="new-record-badge" class="new-record-badge hidden">★ NEW PERSONAL BEST</div>
       <div id="final-stats" class="final-stats hidden">
         <div><span>SCORE</span><strong id="final-score">0</strong></div>
         <div><span>WAVE</span><strong id="final-wave">1</strong></div>
         <div><span>KILLS</span><strong id="final-kills">0</strong></div>
+        <div><span>TIME</span><strong id="final-time">0:00</strong></div>
+        <div><span>ACCURACY</span><strong id="final-acc">0%</strong></div>
+        <div><span>DAMAGE</span><strong id="final-dmg">0</strong></div>
       </div>
       <div class="controls-grid">
         <div><kbd>W A S D</kbd> Move</div>
         <div><kbd>MOUSE</kbd> Aim &amp; Shoot</div>
         <div><kbd>SPACE</kbd> Dash</div>
-        <div><kbd>R</kbd> Reload</div>
+        <div><kbd>R</kbd> Reload / Active</div>
       </div>
       <label class="mode-toggle" for="hardcore-toggle">
         <input type="checkbox" id="hardcore-toggle" />
         <span class="mode-box"></span>
-        <span class="mode-label">HARDCORE MODE <small>(Original 19-enemy wave 1)</small></span>
+        <span class="mode-label">HARDCORE MODE <small>(19-enemy wave 1 • 1.5× score multiplier)</small></span>
       </label>
       <button id="start-btn" class="btn-primary">DEPLOY TO SECTOR</button>
     </div>
