@@ -301,6 +301,7 @@ kbd {
 .weapon-bar {
   display: flex;
   gap: 8px;
+  pointer-events: auto;
 }
 
 .weapon-slot {
@@ -312,6 +313,8 @@ kbd {
   font-weight: 700;
   letter-spacing: 0.1em;
   color: #7cc6d6;
+  cursor: pointer;
+  pointer-events: auto;
 }
 
 .weapon-slot.active {
@@ -463,4 +466,43 @@ kbd {
   letter-spacing: 0.02em;
   color: #b7d7e8;
   margin-top: 2px;
+}
+
+/* Pause Modal */
+.pause-card h2 {
+  font-size: 28px;
+  letter-spacing: 0.08em;
+  margin-bottom: 8px;
+  color: #ffffff;
+}
+
+.pause-hint {
+  font-size: 13px;
+  color: #9bb8cc;
+  margin-bottom: 22px;
+}
+
+.pause-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.btn-secondary {
+  width: 100%;
+  padding: 12px 20px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #d7f3ff;
+  background: rgba(0, 240, 255, 0.08);
+  border: 1px solid rgba(0, 240, 255, 0.35);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.btn-secondary:hover {
+  background: rgba(0, 240, 255, 0.18);
+  border-color: #00f0ff;
 }
