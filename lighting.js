@@ -1,32 +1,34 @@
 import * as THREE from 'three';
 import { instanceModel } from './models.js';
 import { COLORS } from './palette.js';
+import { createLightShaft } from './weather.js';
+import { GROUND_LAYER } from './ground-fx.js';
 
 export const LIGHTING_PRESETS = Object.freeze({
-  normal: { moonColor: 0xa8ceff, moonIntensity: 2.1, fogDensity: 0.02 },
-  fog: { moonColor: 0x88a5b8, moonIntensity: 1.8, fogDensity: 0.042 },
-  swarm: { moonColor: 0x86afff, moonIntensity: 2.2, fogDensity: 0.02 },
-  scarce: { moonColor: 0xa0a8bb, moonIntensity: 1.7, fogDensity: 0.022 },
-  blood: { moonColor: 0xff3953, moonIntensity: 2.3, fogDensity: 0.028 },
-  boss: { moonColor: 0x9966ff, moonIntensity: 1.9, fogDensity: 0.025 }
+  normal: { moonColor: 0xa8ceff, moonIntensity: 2.2, fogDensity: 0.013 },
+  fog: { moonColor: 0x88a5b8, moonIntensity: 1.7, fogDensity: 0.034 },
+  swarm: { moonColor: 0x86afff, moonIntensity: 2.2, fogDensity: 0.013 },
+  scarce: { moonColor: 0xa0a8bb, moonIntensity: 1.9, fogDensity: 0.016 },
+  blood: { moonColor: 0xff4a5e, moonIntensity: 2.9, fogDensity: 0.018 },
+  boss: { moonColor: 0xa884ff, moonIntensity: 2.4, fogDensity: 0.016 }
 });
 
 export const FIXTURE_SPECS = Object.freeze([
-  { x: -10, z: -20.7, color: COLORS.cyan, intensity: 24, yaw: 0 },
-  { x: 11, z: -20.7, color: COLORS.hazard, intensity: 24, yaw: 0 },
-  { x: 11, z: 20.7, color: COLORS.cyan, intensity: 24, yaw: Math.PI },
-  { x: -10, z: 20.7, color: COLORS.amber, intensity: 16, yaw: Math.PI },
-  { x: -20.8, z: -9, color: COLORS.cyan, intensity: 24, yaw: Math.PI / 2, isMidpoint: true },
-  { x: -20.8, z: 9, color: COLORS.hazard, intensity: 24, yaw: Math.PI / 2, isMidpoint: true },
-  { x: 20.8, z: -9, color: COLORS.amber, intensity: 16, yaw: -Math.PI / 2, isMidpoint: true },
-  { x: 20.8, z: 9, color: COLORS.cyan, intensity: 24, yaw: -Math.PI / 2, isMidpoint: true }
+  { x: -10, z: -20.7, color: COLORS.cyan, intensity: 95, yaw: 0 },
+  { x: 11, z: -20.7, color: COLORS.hazard, intensity: 95, yaw: 0 },
+  { x: 11, z: 20.7, color: COLORS.cyan, intensity: 95, yaw: Math.PI },
+  { x: -10, z: 20.7, color: COLORS.amber, intensity: 75, yaw: Math.PI },
+  { x: -20.8, z: -9, color: COLORS.cyan, intensity: 95, yaw: Math.PI / 2, isMidpoint: true },
+  { x: -20.8, z: 9, color: COLORS.hazard, intensity: 95, yaw: Math.PI / 2, isMidpoint: true },
+  { x: 20.8, z: -9, color: COLORS.amber, intensity: 75, yaw: -Math.PI / 2, isMidpoint: true },
+  { x: 20.8, z: 9, color: COLORS.cyan, intensity: 95, yaw: -Math.PI / 2, isMidpoint: true }
 ]);
 
 const FIXTURE_HEIGHT = 3.4;
 
 export function configureRenderer(renderer, pixelRatioCap = 1.5) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.12;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -73,7 +75,7 @@ export class LightingSystem {
     this.fog = fog;
 
     // Global lighting
-    this.hemiLight = new THREE.HemisphereLight(0x6486b0, 0x101521, 0.45);
+    this.hemiLight = new THREE.HemisphereLight(0x7d9cc8, 0x1a1626, 0.68);
     scene.add(this.hemiLight);
 
     this.moonLight = new THREE.DirectionalLight(0xa8ceff, 2.1);
@@ -114,12 +116,22 @@ export class LightingSystem {
       poolMesh.rotation.x = -Math.PI / 2;
       poolMesh.position.set(.7, .019, 1.05);
       group.add(poolMesh);
-      const pointLight = new THREE.PointLight(spec.color, spec.intensity, 22, 2);
+      poolMesh.layers.set(GROUND_LAYER);
+      const shaft = createLightShaft(spec.color, 2.5, FIXTURE_HEIGHT, .13);
+      shaft.position.set(.7, FIXTURE_HEIGHT, .23);
+      shaft.rotation.x = -.22;
+      group.add(shaft);
+      const pointLight = new THREE.PointLight(spec.color, spec.intensity, 24, 2);
       pointLight.position.set(.7, FIXTURE_HEIGHT, .23);
       group.add(pointLight);
       scene.add(group);
-      this.fixtures.push({ spec, pointLight, poolMesh });
+      this.fixtures.push({ spec, pointLight, poolMesh, shaft, flicker: spec.color === COLORS.hazard ? 1 : 0 });
     }
+
+    this.time = 0;
+    this.stormTimer = 9;
+    this.stormAge = Infinity;
+    this.reducedFlash = false;
 
     // Lighting transition state (1.5s exact smooth lerp)
     this.transitionDuration = 1.5;
@@ -151,11 +163,30 @@ export class LightingSystem {
     groundRing.position.y = 0.03;
     playerGroup.add(groundRing);
 
+    groundRing.layers.set(GROUND_LAYER);
     this.playerFillLight = fillLight;
     this.playerGroundRing = groundRing;
+
+    // Weapon torch: throws long shadows of the horde across the wet floor.
+    const torch = new THREE.SpotLight(0xe6f3ff, 260, 26, .46, .75, 1.7);
+    torch.position.set(.12, 1.75, .35);
+    torch.target.position.set(0, .35, 9);
+    torch.shadow.mapSize.set(1024, 1024);
+    torch.shadow.camera.near = .9;
+    torch.shadow.camera.far = 24;
+    torch.shadow.bias = -.0006;
+    torch.shadow.normalBias = .03;
+    playerGroup.add(torch, torch.target);
+    const beam = createLightShaft(0xbfe2ff, 1.9, 6.5, .055);
+    beam.position.copy(torch.position);
+    beam.rotation.x = -Math.PI / 2 + .16;
+    playerGroup.add(beam);
+    this.torch = torch;
   }
 
-  applyQualityPreset(presetCfg) {
+  applyQualityPreset(presetCfg, reducedFlash = false) {
+    this.reducedFlash = reducedFlash;
+    if (this.torch) this.torch.castShadow = Boolean(presetCfg.torchShadow);
     const useAllLights = presetCfg.envPointLights >= 8;
     for (const f of this.fixtures) {
       if (f.spec.isMidpoint) {
@@ -200,6 +231,31 @@ export class LightingSystem {
     this.transitionElapsed = 0;
   }
 
+  /** Ambient life: faulty tubes stutter and distant lightning lifts the scene. */
+  animate(dt) {
+    this.time += dt;
+    for (const f of this.fixtures) {
+      let level = 1;
+      if (f.flicker && !this.reducedFlash) {
+        const t = this.time + f.spec.x;
+        const fault = Math.sin(t * .7) + Math.sin(t * 1.9 + 2) > 1.45;
+        level = fault ? (Math.sin(t * 61) > 0 ? 1 : .35) : 1;
+      }
+      f.pointLight.intensity = f.spec.intensity * level;
+      f.shaft.material.uniforms.uStrength.value = .13 * level;
+    }
+    this.stormTimer -= dt;
+    this.stormAge += dt;
+    if (this.stormTimer <= 0 && !this.reducedFlash) {
+      this.stormTimer = 14 + Math.random() * 18;
+      this.stormAge = 0;
+      this.onThunder?.();
+    }
+    const a = this.stormAge;
+    const bolt = a < .7 ? Math.max(Math.exp(-a * 16), a > .13 ? Math.exp(-(a - .13) * 7) * .8 : 0) : 0;
+    this.hemiLight.intensity = .68 + bolt * 2.6;
+  }
+
   update(dt) {
     if (this.transitionElapsed >= this.transitionDuration) return;
     this.transitionElapsed = Math.min(this.transitionDuration, this.transitionElapsed + dt);
@@ -214,7 +270,8 @@ export class LightingSystem {
     for (const f of this.fixtures) {
       if (f.poolMesh.material.map) f.poolMesh.material.map.dispose();
       f.poolMesh.material.dispose();
-      f.poolMesh.material.dispose();
+      f.shaft.geometry.dispose();
+      f.shaft.material.dispose();
     }
   }
 }

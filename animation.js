@@ -162,6 +162,7 @@ export function resetZombieVisualState(z) {
   z.deathDirX = 0;
   z.deathDirZ = 1;
   z.dying = false;
+  z.fallSign = 0;
 
   if (z.mesh) {
     z.mesh.visible = true;
@@ -223,53 +224,28 @@ export function updateEnemyAnimation(z, dt, speedFactor, isMoving, isAttacking) 
     const progress = 1 - Math.max(0, z.deathTimer / z.deathDuration);
     const ease = easeOutCubic(progress);
 
-    if (z.type === 'runner') {
-      z.mesh.rotation.x = ease * 1.5;
-      z.mesh.position.y = -ease * 0.35;
-      z.mesh.scale.setScalar(1 - ease * 0.25);
-    } else if (z.type === 'brute') {
-      if (progress < 0.45) {
-        const k = progress / 0.45;
-        z.mesh.position.y = -k * 0.45;
-        if (z.upperBody) z.upperBody.rotation.x = k * 0.5;
-      } else {
-        const k = (progress - 0.45) / 0.55;
-        z.mesh.rotation.x = easeOutCubic(k) * 1.45;
-        z.mesh.position.y = -0.45 - k * 0.3;
-      }
-    } else if (z.type === 'phantom') {
-      z.mesh.position.y = ease * 0.4;
-      const sc = Math.max(0.01, 1 - ease);
-      z.mesh.scale.set(sc, 1 + ease * 0.5, sc);
+    // The authored Death clip does the falling. These add what a clip cannot:
+    // the phantom unravels upwards, the exploder swells, the Warden shorts out.
+    if (z.type === 'phantom') {
+      z.mesh.position.y = ease * 0.5;
+      z.mesh.scale.set(1 - ease * 0.35, 1 + ease * 0.3, 1 - ease * 0.35);
     } else if (z.type === 'exploder') {
-      const pulse = 1 + Math.sin(progress * Math.PI) * 0.45;
-      const fade = Math.max(0.01, 1 - Math.max(0, (progress - 0.4) / 0.6));
-      z.mesh.scale.setScalar(pulse * fade);
+      z.mesh.scale.setScalar(1 + ease * 0.45);
+      z.model?.pulse(1.5 + progress * 3);
+      z.mesh.position.y = 0;
     } else if (z.type === 'boss') {
-      if (progress < 0.2) {
-        // 0-300ms: critical core failure
-        z.model?.pulse(1.3 + Math.sin(progress * 90) * .45);
-      } else if (progress < 0.47) {
-        // 300-700ms: staged sparks & jitter
-        z.mesh.rotation.z = Math.sin(progress * 110) * 0.14;
-      } else if (progress < 0.67) {
-        // 700-1000ms: collapse
-        const k = easeOutCubic((progress - 0.47) / 0.2);
-        z.mesh.rotation.x = k * 1.35;
-        z.mesh.position.y = -k * 0.5;
-      } else {
-        // 1000-1500ms: final shockwave & fade
-        const k = (progress - 0.67) / 0.33;
-        z.mesh.scale.setScalar(Math.max(0.01, 1 - k));
-      }
+      if (progress < 0.2) z.model?.pulse(1.3 + Math.sin(progress * 90) * 0.45);
+      else if (progress < 0.6) z.mesh.rotation.z = Math.sin(progress * 110) * 0.08 * (1 - progress);
+      else z.model?.pulse(Math.max(0.05, 1.3 * (1 - progress) / 0.4));
+      z.mesh.position.y = 0;
     } else {
-      // Shambler & Spitter directional collapse
-      z.mesh.rotation.x = ease * 1.48;
-      z.mesh.position.y = -ease * 0.22;
-      if (progress > 0.7) {
-        const k = (progress - 0.7) / 0.3;
-        z.mesh.scale.setScalar(Math.max(0.01, 1 - k * 0.35));
-      }
+      // Topple the way the blow was travelling: away from the shooter falls backwards.
+      const facing = z.rotY ?? 0;
+      const along = (z.deathVx || 0) * Math.sin(facing) + (z.deathVz || 0) * Math.cos(facing);
+      if (z.fallSign === undefined || z.fallSign === 0) z.fallSign = along > 0.2 ? 1 : -1;
+      const drop = Math.min(1, progress * 1.1);
+      z.mesh.rotation.x = z.fallSign * drop * drop * 1.5;
+      z.mesh.position.y = drop * 0.16;
     }
     return z.deathTimer <= 0;
   }

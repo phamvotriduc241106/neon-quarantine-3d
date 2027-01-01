@@ -110,7 +110,7 @@ html, body {
 /* Perf Overlay (F3) */
 .perf-overlay {
   position: fixed;
-  top: 205px;
+  top: 260px;
   left: 20px;
   background: rgba(4, 7, 14, 0.9);
   border: 1px solid rgba(0, 223, 255, 0.5);
@@ -132,7 +132,8 @@ html, body {
   background: rgba(5, 8, 16, 0.85);
   border: 1px solid rgba(255, 255, 255, 0.25);
   border-radius: 3px;
-  transform: translate(-50%, -100%);
+  left: 0;
+  top: 0;
   overflow: hidden;
 }
 
@@ -141,6 +142,8 @@ html, body {
 
 .dmg-num {
   position: absolute;
+  left: 0;
+  top: 0;
   transform: translate(-50%, -50%) scale(1);
   font-size: 15px;
   font: 600 15px/1 var(--telemetry);
@@ -209,10 +212,9 @@ html, body {
 .wave-badge { height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px; font: 700 16px/1 var(--display); }
 .enemies-remaining { border-left: 1px solid var(--cyan); padding-left: 12px; margin-left: 4px; }
 .hardcore-badge { color: var(--hazard); font: 600 11px/1 var(--telemetry); }
-.wave-modifier, .wave-banner, .combo-announce, .boss-phase-warn { font: 700 14px/1.2 var(--display); margin-top: 6px; padding: 4px 8px; background: var(--void); }
+.wave-modifier, .wave-banner, .boss-phase-warn { font: 700 14px/1.2 var(--display); margin-top: 6px; padding: 4px 8px; background: var(--void); }
 .wave-modifier { color: var(--amber); }
 .wave-banner { color: var(--cyan); letter-spacing: .12em; }
-.combo-announce { color: var(--amber); }
 .boss-phase-warn { color: var(--hazard); }
 .boss-bar-wrap { background: var(--panel); padding: 8px; margin-top: 6px; }
 .boss-label { color: var(--hazard); font: 700 12px/1 var(--display); margin-bottom: 4px; }
@@ -291,7 +293,7 @@ fieldset input { accent-color: var(--cyan); }
 #buff-modal { background: rgb(0 0 0 / .65); }
 body:has(#buff-modal:not(.hidden)) #hud :is(.hud-top-center,.hud-top-right,.hud-bottom-left,.hud-bottom-right,.tutorial-prompts) { visibility: hidden; }
 body:has(#buff-modal:not(.hidden)) .hud-top-left { top: auto; bottom: var(--screen-edge); min-height: 0; }
-body:has(#buff-modal:not(.hidden)) .hud-top-left :is(.dash-line,.bar-track.small) { display: none; }
+body:has(#buff-modal:not(.hidden)) .hud-top-left :is(.dash-line,.bar-track.small,.surge-meter) { display: none; }
 .upgrade-brand, .upgrade-stats { position: absolute; top: var(--screen-edge); }
 .upgrade-brand { left: var(--screen-edge); }
 .upgrade-stats { right: var(--screen-edge); display: flex; align-items: center; gap: 16px; padding: 8px 12px; }
@@ -318,6 +320,64 @@ body:has(#buff-modal:not(.hidden)) .hud-top-left :is(.dash-line,.bar-track.small
 .buff-card p { align-self: center; color: var(--text); font: 500 15px/1.28 var(--body); letter-spacing: 0; }
 .buff-card .perk-icon { color: var(--rarity); }
 .buff-card kbd { border-top: 1px solid var(--steel); padding-top: 10px; font-size: 20px; color: var(--cyan); }
+/* Adrenaline, combo, perks */
+.surge-meter { margin-top: 10px; }
+.surge-meter kbd { font-size: 11px; color: var(--muted); border: 1px solid var(--steel); padding: 0 6px; }
+.surge-meter .bar-track { height: 8px; margin-top: 5px; }
+.bar-fill.surge { background: linear-gradient(90deg, #0a8aa8, var(--cyan)); transition: width 120ms linear; }
+.surge-meter.ready .bar-fill.surge { background: #d9fbff; animation: surge-pulse .7s ease-in-out infinite alternate; }
+.surge-meter.ready kbd { color: var(--void); background: var(--cyan); border-color: var(--cyan); }
+.surge-meter.ready .label, .surge-meter.active .label { color: var(--cyan); }
+.surge-meter.active .bar-fill.surge { background: var(--cyan); box-shadow: 0 0 14px var(--cyan); }
+@keyframes surge-pulse { from { background: var(--cyan); } to { background: #eaffff; } }
+.combo-track { margin-top: 8px; }
+.bar-fill.combo { background: var(--hazard); transition: none; }
+.perk-strip { display: flex; flex-wrap: wrap; gap: 4px; }
+.perk-strip:not(:empty) { margin-top: 10px; }
+.perk-chip { position: relative; display: grid; place-items: center; width: 26px; height: 24px; background: #1c2b38; color: var(--text); }
+.perk-chip .perk-icon { width: 18px; height: 16px; }
+.perk-chip b { position: absolute; right: -2px; bottom: -3px; padding: 0 3px; font: 600 10px/1.2 var(--telemetry); color: var(--void); background: var(--amber); }
+
+/* Callouts sit just above centre, where the eyes already are */
+.combo-announce {
+  position: fixed; left: 50%; top: 23vh; transform: translateX(-50%);
+  font: 700 clamp(30px, 3.4vw, 58px)/1 var(--display); letter-spacing: .06em; white-space: nowrap;
+  color: #ffe7b8; text-shadow: 0 0 26px rgb(255 140 30 / .85), 0 3px 0 rgb(0 0 0 / .55);
+}
+.combo-announce.surge { color: #e6fdff; text-shadow: 0 0 30px rgb(0 223 255 / .95), 0 3px 0 rgb(0 0 0 / .55); }
+.combo-announce.pop { animation: callout .95s var(--ease-out) both; }
+@keyframes callout {
+  0% { opacity: 0; transform: translateX(-50%) scale(1.75); }
+  14% { opacity: 1; transform: translateX(-50%) scale(.96); }
+  24% { transform: translateX(-50%) scale(1); }
+  74% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-14px) scale(1); }
+}
+
+/* Reload progress wrapped around the cursor, with the perfect window marked */
+.reload-ring { display: none; position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; --p: 0;
+  background:
+    conic-gradient(var(--cyan) calc(var(--p) * 360deg), transparent 0),
+    conic-gradient(rgb(20 32 42 / .75) 45%, var(--amber) 45% 65%, rgb(20 32 42 / .75) 65%);
+  -webkit-mask: radial-gradient(circle, transparent 19px, #000 20px 25px, transparent 26px);
+  mask: radial-gradient(circle, transparent 19px, #000 20px 25px, transparent 26px); }
+.crosshair.reloading .reload-ring { display: block; }
+.reload-ring.locked { filter: grayscale(1) brightness(.75); }
+.crosshair.firing .ch-top { transform: translateY(-4px); }
+.crosshair.firing .ch-bottom { transform: translateY(4px); }
+.crosshair.firing .ch-left { transform: translateX(-4px); }
+.crosshair.firing .ch-right { transform: translateX(4px); }
+
+/* Where that hit came from */
+#hurt-directions { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+#hurt-directions i {
+  position: absolute; left: 50%; top: 50%; width: 190px; height: 34px; margin: -17px 0 0 -95px; opacity: 0; --angle: 0rad;
+  transform: rotate(var(--angle)) translateY(-150px);
+  background: radial-gradient(60% 100% at 50% 100%, transparent 60%, rgb(255 57 83 / .95) 74%, transparent 100%);
+}
+#hurt-directions i.show { animation: hurt-dir .8s ease-out both; }
+@keyframes hurt-dir { 0% { opacity: 1; } 100% { opacity: 0; } }
+
 @media (max-width: 1090px) {
   .buff-cards { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .buff-card { padding: 16px; min-height: 280px; }

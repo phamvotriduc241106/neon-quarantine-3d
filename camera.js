@@ -25,8 +25,11 @@ export class CameraController {
     this.prevTrackZ = 0;
     this.currTrackX = 0;
     this.currTrackZ = 0;
-    this.baseY = 21.5;
-    this.baseZOffset = 15.6;
+    this.baseY = 18.6;
+    this.baseZOffset = 13.6;
+    this.leadX = 0;
+    this.leadZ = 0;
+    this.punch = 0;
     this.currentShakePx = 0;
   }
 
@@ -37,6 +40,9 @@ export class CameraController {
     this.currTrackZ = z * 0.85;
     this.impulses.length = 0;
     this.currentShakePx = 0;
+    this.leadX = 0;
+    this.leadZ = 0;
+    this.punch = 0;
     this._applyLogical(this.currTrackX, this.currTrackZ);
     this.presentation.position.copy(this.logical.position);
     this.presentation.quaternion.copy(this.logical.quaternion);
@@ -60,12 +66,21 @@ export class CameraController {
     if (this.impulses.length > 16) this.impulses.shift();
   }
 
-  stepSimulation(playerX, playerZ, dt) {
+  /** Brief zoom, in degrees. Positive pushes in, negative pulls out. */
+  addPunch(degrees) {
+    if (this.enabled) this.punch = Math.max(-5, Math.min(5, this.punch + degrees));
+  }
+
+  /** `aimX` / `aimY` are the cursor in -1..1 screen space: look where you aim. */
+  stepSimulation(playerX, playerZ, dt, aimX = 0, aimY = 0) {
     this.prevTrackX = this.currTrackX;
     this.prevTrackZ = this.currTrackZ;
+    const lead = 1 - Math.exp(-4 * dt);
+    this.leadX += (aimX * 2.6 - this.leadX) * lead;
+    this.leadZ += (-aimY * 2.0 - this.leadZ) * lead;
     const smooth = 1 - Math.exp(-8 * dt);
-    this.currTrackX += (playerX * 0.85 - this.currTrackX) * smooth;
-    this.currTrackZ += (playerZ * 0.85 - this.currTrackZ) * smooth;
+    this.currTrackX += (playerX * 0.88 + this.leadX - this.currTrackX) * smooth;
+    this.currTrackZ += (playerZ * 0.88 + this.leadZ - this.currTrackZ) * smooth;
     this._applyLogical(this.currTrackX, this.currTrackZ);
   }
 
@@ -108,7 +123,8 @@ export class CameraController {
       worldOffsetZ = (sz / totalPx) * clampedPx * worldPerPx;
     }
 
-    this.presentation.fov = this.logical.fov;
+    this.punch *= Math.exp(-6.5 * frameDt);
+    this.presentation.fov = this.logical.fov - this.punch;
     this.presentation.aspect = this.logical.aspect;
     this.presentation.position.set(
       this.logical.position.x + worldOffsetX,

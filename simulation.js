@@ -17,6 +17,8 @@ export function shuffleFisherYates(items, rng = Math.random) {
   return copy;
 }
 
+export const RARITY_WEIGHT = Object.freeze({ common: 10, rare: 6, epic: 3 });
+
 export function pickUpgradeChoices(pool, stacksOrPierceAll, count = 3, rng = Math.random) {
   let eligible;
   if (typeof stacksOrPierceAll === 'boolean') {
@@ -29,7 +31,18 @@ export function pickUpgradeChoices(pool, stacksOrPierceAll, count = 3, rng = Mat
       return current < max;
     });
   }
-  return shuffleFisherYates(eligible, rng).slice(0, count);
+  if (!eligible.some((b) => b.rarity)) return shuffleFisherYates(eligible, rng).slice(0, count);
+  // Weighted draw without replacement, so rarity means something.
+  const remaining = [...eligible];
+  const picks = [];
+  while (picks.length < count && remaining.length) {
+    const total = remaining.reduce((sum, b) => sum + (RARITY_WEIGHT[b.rarity] || 1), 0);
+    let roll = rng() * total;
+    let index = remaining.findIndex((b) => (roll -= RARITY_WEIGHT[b.rarity] || 1) < 0);
+    if (index < 0) index = remaining.length - 1;
+    picks.push(...remaining.splice(index, 1));
+  }
+  return picks;
 }
 
 export function advanceFixedTimestep(accumulator, frameDeltaSeconds, stepFn, fixedDt = FIXED_DT, maxFrameDt = 0.1) {
@@ -53,6 +66,21 @@ export function isActiveReloadSweetSpot(progress, min = 0.45, max = 0.65) {
   return progress >= min && progress <= max;
 }
 
+/** Extra bodies on top of the linear curve. Zero on wave one. */
+export function hordeGrowth(wave) {
+  return Math.floor(Math.pow(Math.max(0, wave - 1), 1.35));
+}
+
+/** Late waves toughen faster than linearly, to keep pace with stacked upgrades. */
+export function lateWaveToughness(wave) {
+  return 0.045 * Math.pow(Math.max(0, wave - 6), 2);
+}
+
+/** Enemy damage creeps up after the first boss, to at most double. */
+export function enemyDamageMultiplier(wave) {
+  return Math.min(2, 1 + Math.max(0, wave - 5) * 0.06);
+}
+
 export function computeWavePlan(wave, isHardcore, rng = Math.random) {
   const isBossWave = wave > 0 && wave % 5 === 0;
   let modifier = WAVE_MODIFIERS[0];
@@ -69,19 +97,19 @@ export function computeWavePlan(wave, isHardcore, rng = Math.random) {
   let allowedTypes;
 
   if (isHardcore) {
-    totalSpawns = 12 + wave * 7;
+    totalSpawns = 12 + wave * 7 + hordeGrowth(wave);
     spawnInterval = Math.max(0.18, 0.75 - wave * 0.06) * modifier.spawnMult;
     initialDelay = 0.4;
-    hpMult = 1 + (wave - 1) * 0.25;
+    hpMult = 1 + (wave - 1) * 0.25 + lateWaveToughness(wave);
     maxAlive = 50;
     allowedTypes = wave === 1
       ? ['shambler', 'runner', 'spitter', 'exploder']
       : ['shambler', 'runner', 'spitter', 'exploder', 'brute', 'phantom'];
   } else {
-    totalSpawns = 5 + wave * 3;
+    totalSpawns = 5 + wave * 3 + hordeGrowth(wave);
     spawnInterval = Math.max(0.32, 1.35 - wave * 0.1) * modifier.spawnMult;
     initialDelay = 0.8;
-    hpMult = 1 + (wave - 1) * 0.18;
+    hpMult = 1 + (wave - 1) * 0.18 + lateWaveToughness(wave);
     maxAlive = 40;
     if (wave === 1) allowedTypes = ['shambler', 'runner'];
     else if (wave === 2) allowedTypes = ['shambler', 'runner', 'spitter', 'exploder'];
@@ -142,4 +170,35 @@ export function findSafeSpawnPoint(playerX, playerZ, halfArena, obstacles = [], 
     x: playerX >= 0 ? -halfArena + 1 : halfArena - 1,
     z: playerZ >= 0 ? -halfArena + 1 : halfArena - 1
   };
+}
+
+/**
+ * Enemy move speed for a wave. Growth flattens after wave ten and is capped, so
+ * a player with no speed upgrades can always outpace regular infected.
+ */
+export function enemySpeedForWave(baseSpeed, perWave, wave, multiplier = 1, cap = 9) {
+  const raw = (baseSpeed + Math.min(wave, 10) * perWave + Math.max(0, wave - 10) * perWave * 0.25) * multiplier;
+  return Math.min(cap, raw);
+}
+
+/**
+ * Angle that sends a shot from the muzzle through the aim point, so rounds land
+ * on the cursor even though the gun is held off-centre. Falls back to the
+ * body's facing when the target is too close to converge on.
+ */
+export function convergeAim(muzzleX, muzzleZ, aimX, aimZ, facing, minDistance = 0.9) {
+  const dx = aimX - muzzleX;
+  const dz = aimZ - muzzleZ;
+  if (Math.hypot(dx, dz) < minDistance) return facing;
+  const angle = Math.atan2(dx, dz);
+  let diff = angle - facing;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return Math.abs(diff) > 0.7 ? facing : angle;
+}
+
+/** How many infected climb out of one breach. Packs grow with the wave. */
+export function packSize(wave, remaining, rng = Math.random) {
+  const max = Math.min(5, 1 + Math.floor((wave + 1) / 2));
+  return Math.max(1, Math.min(remaining, 1 + Math.floor(rng() * max)));
 }

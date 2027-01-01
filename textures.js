@@ -61,7 +61,9 @@ function buildNormalMapFromHeight(heightCanvas, strength = 1.6) {
 export function createAsphaltTextures(seed = 241106) {
   const rng = mulberry32(seed);
   const size = 1024;
-  const { canvas: diffCanvas, ctx: diff } = makeCanvas(size);
+  // Paint is authored in 1024 units but drawn at 2048 so markings stay crisp up close.
+  const { canvas: diffCanvas, ctx: diff } = makeCanvas(size * 2);
+  diff.scale(2, 2);
   const { canvas: roughCanvas, ctx: rough } = makeCanvas(size);
   const { canvas: heightCanvas, ctx: height } = makeCanvas(size);
   const { canvas: wetCanvas, ctx: wet } = makeCanvas(size);
@@ -71,7 +73,7 @@ export function createAsphaltTextures(seed = 241106) {
   wet.fillStyle = '#000';
   wet.fillRect(0, 0, size, size);
 
-  diff.fillStyle = '#202a33';
+  diff.fillStyle = '#2a3139';
   diff.fillRect(0, 0, size, size);
 
   rough.fillStyle = '#ffffff';
@@ -85,8 +87,8 @@ export function createAsphaltTextures(seed = 241106) {
     const x = rng() * size;
     const y = rng() * size;
     const v = 35 + Math.floor(rng() * 32);
-    diff.fillStyle = `rgb(${v}, ${v + 6}, ${v + 11})`;
-    diff.fillRect(x, y, 2, 2);
+    diff.fillStyle = `rgb(${v}, ${v + 4}, ${v + 9})`;
+    diff.fillRect(x, y, 1.1, 1.1);
 
     const rv = 210 + Math.floor(rng() * 45);
     rough.fillStyle = `rgb(${rv}, ${rv}, ${rv})`;
@@ -203,7 +205,7 @@ export function createAsphaltTextures(seed = 241106) {
   diff.globalCompositeOperation = 'multiply';
   for (let i = 0; i < 21000; i++) {
     diff.fillStyle = i % 3 === 0 ? 'rgba(35,40,46,.35)' : 'rgba(70,75,80,.18)';
-    diff.fillRect(rng()*size, rng()*size, 1+rng()*3, 1+rng()*2);
+    diff.fillRect(rng()*size, rng()*size, .6+rng()*2, .6+rng()*1.4);
   }
   diff.restore();
 

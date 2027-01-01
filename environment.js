@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { instanceModel } from './models.js';
 import { createAsphaltTextures } from './textures.js';
+import { WetFloor } from './wet-floor.js';
+import { COLORS } from './palette.js';
 
 export const CRATE_LOCATIONS = Object.freeze([
   [-8, -8], [8, -8], [-8, 8], [8, 8], [0, -13], [0, 13], [-13, 0], [13, 0]
@@ -16,10 +18,10 @@ function makeFloor(width, depth) {
       normalScale: new THREE.Vector2(.35, .35)
     })
   );
-  asphalt.userData.wetnessMap = maps.wetnessMap;
   asphalt.rotation.x = -Math.PI / 2;
   asphalt.receiveShadow = true;
-  return asphalt;
+  asphalt.userData.wetnessMap = maps.wetnessMap;
+  return new WetFloor(asphalt, maps.wetnessMap);
 }
 
 function stencil(text, subtitle, color = '#adbcc3') {
@@ -46,9 +48,40 @@ function stencil(text, subtitle, color = '#adbcc3') {
   );
 }
 
+/** Neon tubing along the wall tops. Its long reflections are what sell the wet floor. */
+function makeNeonTubes(half) {
+  const pattern = [COLORS.cyan, COLORS.cyan, COLORS.hazard, null, null, COLORS.hazard, COLORS.cyan, COLORS.cyan];
+  const placements = [];
+  for (let side = 0; side < 4; side++) {
+    pattern.forEach((color, i) => {
+      // Middle bays hold the north and south gates; the side walls get amber there.
+      const tint = color ?? (side % 2 ? COLORS.amber : null);
+      if (tint !== null) placements.push({ side, u: (i - 3.5) * 5.5, tint: side === 2 && tint === COLORS.cyan ? COLORS.phantom : tint });
+    });
+  }
+  const tubes = new THREE.InstancedMesh(
+    new THREE.CapsuleGeometry(.045, 4.5, 3, 8).rotateZ(Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xffffff }), placements.length
+  );
+  const o = new THREE.Object3D();
+  const c = new THREE.Color();
+  placements.forEach(({ side, u, tint }, i) => {
+    const yaw = side * Math.PI / 2;
+    const d = -half + .72;
+    o.position.set(u * Math.cos(yaw) + d * Math.sin(yaw), 2.28, -u * Math.sin(yaw) + d * Math.cos(yaw));
+    o.rotation.y = yaw;
+    o.updateMatrix();
+    tubes.setMatrixAt(i, o.matrix);
+    tubes.setColorAt(i, c.setHex(tint).multiplyScalar(3.4));
+  });
+  tubes.computeBoundingSphere();
+  return tubes;
+}
+
 export function createArena(scene, size) {
   const half = size / 2;
-  scene.add(makeFloor(size, size));
+  const wetFloor = makeFloor(size, size);
+  scene.add(wetFloor.floor);
   const walls = [];
   for (let i = 0; i < 8; i++) {
     const a = (i - 3.5) * 5.5;
@@ -57,6 +90,7 @@ export function createArena(scene, size) {
   instanceModel('wall', walls, scene);
   instanceModel('crate', CRATE_LOCATIONS.map(([x, z]) => [x, 0, z]), scene);
   instanceModel('gate', [[0, 0, -half + .12], [0, 0, half - .12, Math.PI]], scene);
+  scene.add(makeNeonTubes(half));
   const fence = walls.filter(([x, , z]) => !(Math.abs(z) === half && Math.abs(x) < 4));
   instanceModel('fence', fence.map(([x, , z, yaw]) => [x, 2.35, z, yaw]), scene, false);
   instanceModel('vent', [[-15, 2.19, -half], [15, 2.19, -half], [15, 2.19, half, Math.PI], [-15, 2.19, half, Math.PI]], scene);
@@ -80,7 +114,7 @@ export function createArena(scene, size) {
     mark.rotation.y = yaw;
     scene.add(mark);
   }
-  return CRATE_LOCATIONS.map(([x, z]) => ({ x, z, halfW: 1.1, halfD: 1.1 }));
+  return { wetFloor, obstacles: CRATE_LOCATIONS.map(([x, z]) => ({ x, z, halfW: 1.1, halfD: 1.1 })) };
 }
 
 export function addMenuSet(parent) {

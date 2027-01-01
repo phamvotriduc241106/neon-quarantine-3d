@@ -7,7 +7,11 @@ export const QUALITY_PRESETS = {
     bloom: false,
     bloomScale: 0.5,
     ambientOcclusion: false,
-    particleCapacity: 512,
+    msaaSamples: 0,
+    mirrorScale: 0,
+    torchShadow: false,
+    rain: 0.3,
+    particleCapacity: 1024,
     explosionLights: 1,
     groundDecals: 24,
     envPointLights: 4,
@@ -21,10 +25,14 @@ export const QUALITY_PRESETS = {
     bloom: true,
     bloomScale: 0.5,
     ambientOcclusion: false,
-    particleCapacity: 1024,
+    msaaSamples: 4,
+    mirrorScale: 0.35,
+    torchShadow: true,
+    rain: 0.7,
+    particleCapacity: 3072,
     explosionLights: 2,
-    groundDecals: 48,
-    envPointLights: 4,
+    groundDecals: 90,
+    envPointLights: 8,
     colorGrading: true
   },
   high: {
@@ -35,9 +43,13 @@ export const QUALITY_PRESETS = {
     bloom: true,
     bloomScale: 0.5,
     ambientOcclusion: true,
-    particleCapacity: 2048,
+    msaaSamples: 4,
+    mirrorScale: 0.5,
+    torchShadow: true,
+    rain: 1,
+    particleCapacity: 6144,
     explosionLights: 4,
-    groundDecals: 96,
+    groundDecals: 200,
     envPointLights: 8,
     colorGrading: true
   }
@@ -97,4 +109,48 @@ export function getPresetConfig(settings) {
     ...base,
     bloom: Boolean(base.bloom && (settings?.bloom ?? true))
   };
+}
+
+/**
+ * Keeps the frame rate up by lowering render resolution when the GPU falls
+ * behind. A step that does not actually help is undone, because then the
+ * bottleneck is elsewhere (or the display itself runs slower than 60 Hz).
+ */
+export class ResolutionGovernor {
+  constructor({ slowMs = 20.5, windowFrames = 90, minScale = 0.6, step = 0.85 } = {}) {
+    Object.assign(this, { slowMs, windowFrames, minScale, step });
+    this.reset();
+  }
+
+  reset() {
+    this.scale = 1;
+    this.sum = 0;
+    this.frames = 0;
+    this.baseline = null;
+    this.settled = false;
+  }
+
+  /** Feed one frame time in ms. Returns true when `scale` changed. */
+  sample(frameMs) {
+    if (this.settled || frameMs > 90) return false; // ignore tab switches and loading stalls
+    this.sum += frameMs;
+    if (++this.frames < this.windowFrames) return false;
+    const average = this.sum / this.frames;
+    this.sum = 0;
+    this.frames = 0;
+    if (this.baseline !== null && average > this.baseline * 0.94) {
+      this.scale = Math.min(1, this.scale / this.step);
+      this.settled = true;
+      return true;
+    }
+    this.baseline = null;
+    if (average <= this.slowMs) return false;
+    if (this.scale * this.step < this.minScale) {
+      this.settled = true;
+      return false;
+    }
+    this.baseline = average;
+    this.scale *= this.step;
+    return true;
+  }
 }

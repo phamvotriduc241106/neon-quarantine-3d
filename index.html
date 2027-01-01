@@ -22,6 +22,7 @@
 
   <!-- Screen-space Feedback -->
   <div id="hurt-vignette"></div>
+  <div id="hurt-directions" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <div id="world-hud"></div>
   <div id="offscreen-indicators"></div>
   <div id="crosshair" class="crosshair hidden">
@@ -29,6 +30,7 @@
     <span class="ch-bottom"></span>
     <span class="ch-left"></span>
     <span class="ch-right"></span>
+    <div id="reload-ring" class="reload-ring"></div>
   </div>
   <div id="hitmarker" class="hitmarker"></div>
 
@@ -48,6 +50,11 @@
         <span id="dash-pips" class="dash-pips"></span>
       </div>
       <div class="bar-track small"><div id="dash-bar" class="bar-fill dash"></div></div>
+      <div id="surge-meter" class="surge-meter">
+        <div class="label-row"><span class="label">ADRENALINE</span><kbd>E</kbd></div>
+        <div class="bar-track"><div id="surge-bar" class="bar-fill surge"></div></div>
+      </div>
+      <div id="perk-strip" class="perk-strip" aria-label="Upgrades this run"></div>
     </div>
 
     <div class="hud-top-center">
@@ -80,6 +87,7 @@
           <span id="combo-text" class="combo-text hidden">1.0×</span>
           <span id="kills-text" class="value-small">0 KILLS</span>
         </div>
+        <div class="bar-track small combo-track"><div id="combo-bar" class="bar-fill combo"></div></div>
       </div>
     </div>
 
@@ -114,6 +122,7 @@
       <div class="tutorial-prompt" data-prompt="reload"><kbd>R</kbd> Reload</div>
       <div class="tutorial-prompt" data-prompt="dash"><kbd>SPACE</kbd> Dash</div>
       <div class="tutorial-prompt" data-prompt="switch"><kbd>1-4</kbd> Swap</div>
+      <div class="tutorial-prompt" data-prompt="slash"><kbd>RIGHT CLICK</kbd> Quick slash, deflects acid</div>
     </div>
   </div>
 
@@ -169,14 +178,17 @@
             <div><dt>Aim / Fire</dt><dd>Mouse / Click</dd></div>
             <div><dt>Dash</dt><dd><kbd>Space</kbd></dd></div>
             <div><dt>Reload / Active</dt><dd><kbd>R</kbd></dd></div>
-            <div><dt>Weapons</dt><dd><kbd>1–4</kbd></dd></div>
+            <div><dt>Weapons</dt><dd><kbd>1–4</kbd> / Wheel</dd></div>
+            <div><dt>Quick slash</dt><dd>Right click / <kbd>F</kbd></dd></div>
+            <div><dt>Adrenaline</dt><dd><kbd>E</kbd></dd></div>
+            <div><dt>Mute</dt><dd><kbd>M</kbd></dd></div>
             <div><dt>Pause</dt><dd><kbd>Esc</kbd> / <kbd>P</kbd></dd></div>
           </dl>
         </fieldset>
         <fieldset class="toggles-grid">
           <legend>Accessibility</legend>
           <label><input type="checkbox" id="opt-shake" checked /> Camera shake</label>
-          <label><input type="checkbox" id="opt-hitstop" checked /> Hit-stop</label>
+          <label><input type="checkbox" id="opt-hitstop" checked /> Hit-stop &amp; slow motion</label>
           <label><input type="checkbox" id="opt-dmgnums" checked /> Damage numbers</label>
           <label><input type="checkbox" id="opt-reduced-flash" /> Reduced flashing</label>
         </fieldset>

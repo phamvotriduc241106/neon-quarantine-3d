@@ -370,3 +370,36 @@ export function computeObstacleAvoidance(x, z, tx, tz, radius, obstacles, lookAh
   const slen = Math.hypot(sx, sz) || 1;
   return { x: sx / slen, z: sz / slen };
 }
+
+/**
+ * Shortest distance between a cursor ray (origin o, unit direction d) and the
+ * vertical segment standing at (x, z) from the floor up to `height`.
+ * Used to aim at whichever body is actually under the cursor.
+ */
+export function rayToVerticalAxisDistance(o, d, x, z, height) {
+  const flat = d.x * d.x + d.z * d.z;
+  let t = flat > 1e-9 ? ((x - o.x) * d.x + (z - o.z) * d.z) / flat : 0;
+  let y = o.y + d.y * t;
+  const clamped = Math.max(0, Math.min(height, y));
+  if (clamped !== y) {
+    // Past the head or feet: measure to that end instead.
+    t = (x - o.x) * d.x + (clamped - o.y) * d.y + (z - o.z) * d.z;
+  }
+  t = Math.max(0, t);
+  y = o.y + d.y * t;
+  return Math.hypot(o.x + d.x * t - x, y - clamped, o.z + d.z * t - z);
+}
+
+/**
+ * Closest entities to a point that `accept` allows, nearest first.
+ */
+export function nearestEntities(entities, x, z, radius, count, accept = () => true) {
+  const found = [];
+  for (const e of entities) {
+    if (!accept(e)) continue;
+    const d = Math.hypot(e.x - x, e.z - z);
+    if (d <= radius) found.push({ e, d });
+  }
+  found.sort((a, b) => a.d - b.d);
+  return found.slice(0, count).map((item) => item.e);
+}

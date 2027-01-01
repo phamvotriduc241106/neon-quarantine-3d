@@ -43,6 +43,10 @@ const {open}=require('./session.cjs');
  assert.equal(payoff.state,'BUFF',JSON.stringify(payoff));
  assert.equal(payoff.kills,8);
  const perk=await page.evaluate(()=>qa.buffs[0].id);
+ // A dash at the end of a wave must never spend the upgrade, and neither may an instant key press.
+ await page.keyboard.press('Space');
+ assert.equal(await page.evaluate(()=>qa.state),'BUFF');
+ await page.waitForTimeout(500);
  await page.keyboard.press('1');
  await page.waitForFunction(()=>qa.wave===2&&qa.state==='PLAYING');
  assert.equal(await page.evaluate(id=>qa.perkStacks[id],perk),1);

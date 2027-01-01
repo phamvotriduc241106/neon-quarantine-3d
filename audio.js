@@ -60,8 +60,14 @@ class SoundFX {
       this.buses.master = makeBus(this.muted ? 0 : this.volume);
       this.buses.master.connect(this.compressor);
 
+      // Music runs through a filter that closes on the upgrade screen, so the beat
+      // keeps going "in the next room" instead of cutting to silence.
+      this.musicFilter = this.ctx.createBiquadFilter();
+      this.musicFilter.type = 'lowpass';
+      this.musicFilter.frequency.value = 18000;
+      this.musicFilter.connect(this.buses.master);
       this.buses.music = makeBus(this.musicVolume);
-      this.buses.music.connect(this.buses.master);
+      this.buses.music.connect(this.musicFilter);
 
       this.buses.weapons = makeBus(this.sfxVolume);
       this.buses.weapons.connect(this.buses.master);
@@ -74,6 +80,22 @@ class SoundFX {
 
       this.buses.environment = makeBus(this.sfxVolume * (0.35 / 0.8));
       this.buses.environment.connect(this.buses.master);
+
+      // Shared space: a short synthetic reverb glues weapons and blasts to the arena.
+      const reverb = this.ctx.createConvolver();
+      const tail = Math.floor(this.ctx.sampleRate * 1.3);
+      const impulse = this.ctx.createBuffer(2, tail, this.ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const data = impulse.getChannelData(ch);
+        for (let i = 0; i < tail; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / tail, 3.2);
+      }
+      reverb.buffer = impulse;
+      this.buses.reverb = makeBus(0.2);
+      this.buses.reverb.connect(reverb);
+      reverb.connect(this.buses.master);
+      this.buses.weapons.connect(this.buses.reverb);
+      this.buses.enemies.connect(this.buses.reverb);
+      this.buses.environment.connect(this.buses.reverb);
 
       // 3 Adaptive music intensity layers
       this.musicLayerGains.calm = makeBus(1.0);
@@ -197,10 +219,42 @@ class SoundFX {
     return { node: bus, atten };
   }
 
+  setMusicMuffled(muffled) {
+    if (!this.musicFilter) return;
+    this.musicFilter.frequency.setTargetAtTime(muffled ? 420 : 18000, this.ctx.currentTime, muffled ? 0.12 : 0.2);
+  }
+
+  /** Steady rain bed under the whole run. */
+  _startRain() {
+    if (this.rain || !this.noiseBuffer) return;
+    const source = this.ctx.createBufferSource();
+    source.buffer = this.noiseBuffer;
+    source.loop = true;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 2600;
+    filter.Q.value = 0.35;
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0;
+    gain.gain.setTargetAtTime(0.075, this.ctx.currentTime, 0.8);
+    source.connect(filter); filter.connect(gain); gain.connect(this.buses.environment);
+    source.start();
+    this.rain = { source, gain };
+  }
+
+  _stopRain() {
+    if (!this.rain) return;
+    this.rain.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.3);
+    this.rain.source.stop(this.ctx.currentTime + 1.5);
+    this.rain = null;
+  }
+
   startMusic() {
     this.init();
     if (!this.ctx) return;
     this.stopMusic();
+    this._startRain();
+    this.setMusicMuffled(false);
     this.step = 0;
     this.musicPlaying = true;
     this.nextNoteTime = this.ctx.currentTime + 0.05;
@@ -225,6 +279,7 @@ class SoundFX {
 
   stopMusic() {
     this.pauseMusic();
+    this._stopRain();
     this.step = 0;
   }
 
@@ -321,6 +376,20 @@ class SoundFX {
     src.start(now); src.stop(now + duration);
   }
 
+  _tone(type, from, to, duration, gainVal, dest, delay = 0) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, t);
+    if (to !== from) osc.frequency.exponentialRampToValueAtTime(Math.max(1, to), t + duration);
+    g.gain.setValueAtTime(gainVal, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + duration);
+    osc.connect(g); g.connect(dest);
+    osc.start(t); osc.stop(t + duration + 0.01);
+  }
+
   _variation(count = 6) {
     const idx = Math.floor(Math.random() * count);
     return 0.92 + (idx / Math.max(1, count - 1)) * 0.16;
@@ -364,6 +433,9 @@ class SoundFX {
     const now = this.ctx.currentTime;
     if (!this._registerVoice(now + 0.25, 2)) return;
     const v = this._variation(6);
+    // Low-end punch under every shot
+    const punch = { smg: [150, 0.055, 0.16], sniper: [95, 0.2, 0.4], shotgun: [105, 0.17, 0.44] }[weaponId] || [150, 0.055, 0.16];
+    this._tone('sine', punch[0] * v, 34, punch[1], punch[2], this.buses.weapons);
 
     if (weaponId === 'sniper') {
       this._playNoiseBurst(0.16, 1300 * v, 0.9, 0.24, 'highpass', this.buses.weapons);
@@ -454,18 +526,91 @@ class SoundFX {
     osc.connect(g); g.connect(this.buses.enemies); osc.start(now); osc.stop(now + 0.2);
   }
 
-  playKill() {
+  /** Each kill in a chain climbs a pentatonic scale. */
+  playKill(chain = 1) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    if (!this._registerVoice(now + 0.11, 3)) return;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(340, now);
-    osc.frequency.exponentialRampToValueAtTime(520, now + 0.075);
-    g.gain.setValueAtTime(0.11, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-    osc.connect(g); g.connect(this.buses.ui); osc.start(now); osc.stop(now + 0.095);
+    if (!this._registerVoice(now + 0.2, 3)) return;
+    const scale = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24];
+    const f = 330 * Math.pow(2, scale[Math.min(scale.length - 1, Math.max(0, chain - 1))] / 12);
+    this._tone('triangle', f, f * 1.02, 0.13, 0.13, this.buses.ui);
+    this._tone('sine', f * 2, f * 2, 0.09, 0.05, this.buses.ui, 0.02);
+    this._tone('sine', 120, 45, 0.09, 0.2, this.buses.weapons);
+  }
+
+  playBurst(pan = 0, distance = 0) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (!this._registerVoice(now + 0.25, 3)) return;
+    const { node, atten } = this._routeOutput('weapons', pan, distance);
+    this._playNoiseBurst(0.2, 520 * this._variation(6), 0.8, 0.3 * Math.max(0.3, atten), 'lowpass', node);
+    this._tone('sawtooth', 150, 38, 0.16, 0.12 * Math.max(0.3, atten), node);
+  }
+
+  /** Adrenaline motes tick upwards in pitch while they keep arriving. */
+  playMote() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.moteRun = now - (this.lastMote ?? 0) < 0.5 ? Math.min(14, (this.moteRun ?? 0) + 1) : 0;
+    if (now - (this.lastMote ?? 0) < 0.03) return;
+    this.lastMote = now;
+    if (!this._registerVoice(now + 0.08, 1)) return;
+    const f = 780 * Math.pow(2, this.moteRun / 12);
+    this._tone('sine', f, f * 1.3, 0.06, 0.055, this.buses.ui);
+  }
+
+  playParry() {
+    if (!this.ctx || !this._registerVoice(this.ctx.currentTime + 0.3, 4)) return;
+    this._tone('square', 1500, 1480, 0.05, 0.1, this.buses.weapons);
+    this._tone('triangle', 2240, 2100, 0.26, 0.15, this.buses.weapons);
+    this._tone('triangle', 3130, 3000, 0.18, 0.07, this.buses.weapons);
+  }
+
+  playPerfectDodge() {
+    if (!this.ctx || !this._registerVoice(this.ctx.currentTime + 0.4, 4)) return;
+    this._tone('sine', 1200, 300, 0.32, 0.16, this.buses.ui);
+    this._tone('triangle', 660, 1320, 0.22, 0.1, this.buses.ui, 0.05);
+  }
+
+  playMeterFull() {
+    if (!this.ctx || !this._registerVoice(this.ctx.currentTime + 0.4, 4)) return;
+    [523.25, 783.99, 1046.5].forEach((f, i) => this._tone('triangle', f, f, 0.18, 0.12, this.buses.ui, i * 0.07));
+  }
+
+  playSurge() {
+    if (!this.ctx || !this._registerVoice(this.ctx.currentTime + 0.9, 5)) return;
+    this._tone('sawtooth', 55, 440, 0.45, 0.2, this.buses.weapons);
+    this._tone('sine', 90, 28, 0.7, 0.45, this.buses.weapons, 0.05);
+    this._playNoiseBurst(0.5, 900, 0.5, 0.26, 'bandpass', this.buses.weapons);
+  }
+
+  playSurgeEnd() {
+    if (!this.ctx || !this._registerVoice(this.ctx.currentTime + 0.5, 3)) return;
+    this._tone('sawtooth', 330, 60, 0.45, 0.11, this.buses.ui);
+  }
+
+  playHeartbeat() {
+    if (!this.ctx || !this._registerVoice(this.ctx.currentTime + 0.3, 4)) return;
+    this._tone('sine', 62, 36, 0.11, 0.42, this.buses.ui);
+    this._tone('sine', 54, 32, 0.13, 0.32, this.buses.ui, 0.17);
+  }
+
+  playThunder() {
+    if (!this.ctx || !this.rain || !this._registerVoice(this.ctx.currentTime + 1.8, 1)) return;
+    const delay = 0.5 + Math.random() * 0.8;
+    this._tone('sine', 58, 24, 1.5, 0.3, this.buses.environment, delay);
+    this._tone('triangle', 41, 22, 1.2, 0.22, this.buses.environment, delay + 0.12);
+  }
+
+  playCrash() {
+    if (!this.ctx || !this._registerVoice(this.ctx.currentTime + 0.5, 5)) return;
+    this._playNoiseBurst(0.35, 700, 0.6, 0.4, 'lowpass', this.buses.enemies);
+    this._tone('square', 85, 28, 0.4, 0.3, this.buses.enemies);
+  }
+
+  playDrone() {
+    if (!this.ctx || !this._registerVoice(this.ctx.currentTime + 0.08, 1)) return;
+    this._tone('square', 980, 420, 0.05, 0.035, this.buses.weapons);
   }
 
   playDash() {

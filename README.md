@@ -12,10 +12,13 @@ The game uses Three.js r160 and bundled fonts. The local game requires no networ
 |---|---|
 | Move | WASD or arrow keys |
 | Aim and fire | Mouse and left click |
-| Select a weapon | 1–4 or the weapon bar |
-| Dash | Space |
+| Quick slash, deflects acid | Right click or F |
+| Adrenaline surge, when the meter is full | E |
+| Select a weapon | 1–4, mouse wheel or the weapon bar |
+| Dash | Space or Shift |
 | Reload and time the active reload | R |
 | Pause | Escape or P |
+| Mute | M |
 | Choose a wave upgrade | 1–3 or the card |
 | Performance overlay | F3 |
 
@@ -46,6 +49,6 @@ node tools/browser/encounter.cjs
 node tools/browser/stress.cjs 600 performance.json
 ```
 
-The stress fixture uses 50 simultaneous enemies and replenishes the 1,024-particle pool. It reports frame intervals, simulation CPU time, render submission CPU time, and periodic resource samples. The fixture is only loaded by the browser test.
+The stress fixture uses 50 simultaneous enemies and keeps at least 1,024 particles alive. It reports frame intervals, simulation CPU time, render submission CPU time, and periodic resource samples. The fixture is only loaded by the browser test.
 
 Font licenses are located in [assets/fonts](assets/fonts). The Three.js license is located in [vendor/three](vendor/three).
